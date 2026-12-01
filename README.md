@@ -73,11 +73,11 @@ npm run build
 
 - `src-tauri/target/release/FasTex.exe`（约 108 MB，`web/` 已嵌入）
 - `src-tauri/target/release/texlab.exe`（约 15 MB，语言服务；必须与 FasTex.exe 同目录）
-- `src-tauri/target/release/bundle/nsis/FasTex_0.2.0_x64-setup.exe`（约 54 MB，包含 texlab 和声明）
+- `src-tauri/target/release/bundle/nsis/FasTex_0.2.1_x64-setup.exe`（约 54 MB，包含 texlab 和声明）
 - 本次已复制到 `dist/`：
   - `dist/FasTex.exe` + `dist/texlab.exe`（目录中可直接运行）
   - `dist/FasTex-portable.zip`（推荐的分发方式）
-  - `dist/FasTex_0.2.0_x64-setup.exe`
+  - `dist/FasTex_0.2.1_x64-setup.exe`
   - `dist/SHA256SUMS.txt`
 
 > `web/` 被 `.gitignore` 忽略。CI 会从源码构建它，所以仓库本身不需要提交这 100 MB。
@@ -170,12 +170,15 @@ I can't find file (.../CJK.sty, line 544, ...)
 - 新增 `Host::locate_font`，字体侧仍按扩展名选择 TFM/VF/map/enc；
 - `relocate` 按 finder key（`FONT_KEY`）区分两者。
 
-CI 的 `web` job 在构建引擎前会自动应用该 patch；**预编译的 demo/VSIX 引擎仍带旧行为**。
-因此：
+CI 的 `web` job 在构建引擎前会自动应用该 patch。0.2.1 的 `web` 已用补丁重建了
+**core + formats**，pdfLaTeX 下不再报 `CJK.enc`；随后若提示 `fandol`/`unisong30`
+字体缺失，那是 pdfTeX 无法使用 OpenType Fandol 字体（或缺少 CJK 位图字体），改用：
 
-- 使用当前预编译 `web` 时，`ctex` 请选 **XeLaTeX**（走 xeCJK，不加载 `CJK.sty`）；
-- 要用 pdfLaTeX + `\usepackage{ctex}`，请用本次源码构建的 `web`（CI 产物），
-  或在本地重新构建引擎后再打包。
+```latex
+\usepackage[UTF8,fontset=fandol]{ctex}
+```
+
+并选择 **XeLaTeX**，即可正常排版中文。
 
 ## 项目在磁盘上
 

@@ -2,6 +2,7 @@ node_modules/
 src-tauri/target/
 src-tauri/binaries/
 src-tauri/gen/schemas/
+build/
 web/
 upstream/
 .cache/
