@@ -1,0 +1,55 @@
+  // The native menu bar calls these (the Tauri shell evaluates one line).
+  (globalThis as typeof globalThis & { phitexDesktop?: unknown }).phitexDesktop = {
+    newProject: async () => {
+      await newProject({
+        id: newId(),
+        name: "Untitled",
+        files: { "main.tex": "\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n" },
+        binaries: {},
+        main: "main.tex",
+        engine: "auto",
+        updated: Date.now(),
+      });
+      await listProjects();
+    },
+    save: async () => {
+      await saveProject(P());
+      say("Saved to disk");
+    },
+    saveAsTex: async () => {
+      const p = P();
+      const current = editor.file;
+      const name = current && current in p.files
+        ? current
+        : p.main in p.files
+          ? p.main
+          : Object.keys(p.files).find((f) => f.endsWith(".tex")) ?? "main.tex";
+      const text = p.files[name] ?? "";
+      await saveProject(p);
+      try {
+        const r = await fetch("/api/desktop/save-as-tex", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name, text }),
+        });
+        const j = (await r.json()) as { canceled?: boolean; path?: string; error?: string };
+        if (j.canceled) return;
+        if (!r.ok || j.error) return say(j.error ?? `Save failed (${r.status})`, true);
+        say(`Saved as ${j.path}`);
+      } catch (e) {
+        say(`Save failed: ${e}`, true);
+      }
+    },
+    openProject: async (id: string) => {
+      const p = await loadProjectById(id);
+      if (!p) return say(`No project ${id}`, true);
+      await openProject(p);
+      await listProjects();
+    },
+    insert: (text: string, back = 0) => editor.insert(text, back),
+    clearCache: async () => {
+      await clearCache("all", "this browser");
+      say("Cache cleared");
+    },
+    toast: (message: string, err = false) => say(message, err),
+  };

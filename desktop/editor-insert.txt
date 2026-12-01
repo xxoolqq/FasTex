@@ -1,0 +1,12 @@
+  /** Insert `text` at the caret (the native Formula menu); `back` puts the
+   * caret that many characters before the end. */
+  insert(text: string, back = 0): void {
+    const view = this.view;
+    const sel = view.state.selection.main;
+    const at = sel.from + Math.max(0, text.length - Math.min(back, text.length));
+    view.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: text },
+      selection: { anchor: at },
+    });
+    view.focus();
+  }

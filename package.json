@@ -1,0 +1,19 @@
+{
+  "name": "fastex-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "FasTex desktop: the PhiTeX web build in a Tauri shell",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "assemble": "node scripts/assemble-vsix.mjs",
+    "build:ui": "node scripts/build-ui.mjs",
+    "mirror": "node scripts/mirror-demo.mjs",
+    "sync": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-upstream.ps1",
+    "verify": "node scripts/verify-app.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

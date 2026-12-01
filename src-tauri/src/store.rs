@@ -1,0 +1,642 @@
+//! Disk-backed store for the web frontend's projects.
+//!
+//! The demo keeps `web.projects` / `web.versions` in IndexedDB. This module
+//! serves the same `KeyValue` API over local HTTP, but writes a project as a
+//! real directory: its text files and figures at their paths, metadata in
+//! `project.json`, and saved versions in `.phitex/versions/`.
+//!
+//! Layout:
+//!
+//! ```text
+//! %USERPROFILE%\Documents\FasTex\projects\<id>\
+//!   project.json          { id, name, main, engine, updated, ..., file_names, binary_names }
+//!   main.tex
+//!   refs.bib
+//!   figures\x.pdf
+//!   .phitex\versions\<at>.json
+//! ```
+//!
+//! The project directory is the source of truth for its files: a text file
+//! edited outside the app is read back on the next load.
+
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+
+const META: &str = "project.json";
+const PRIVATE: &str = ".phitex";
+const VERSIONS: &str = "versions";
+
+#[derive(Clone)]
+pub struct DiskStore {
+    /// The projects root. A preference can move it while the app runs.
+    root: Arc<RwLock<PathBuf>>,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Preferences {
+    projects_dir: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct WriteBody {
+    pub ops: Vec<(String, String, Option<Value>)>,
+}
+
+#[derive(Deserialize)]
+pub struct ClearBody {
+    pub stores: Vec<String>,
+}
+
+impl DiskStore {
+    /// `%FASTEX_PROJECTS_DIR%` (or `%PHITEX_PROJECTS_DIR%`), else
+    /// `%USERPROFILE%\Documents\FasTex`, else `$HOME/Documents/FasTex`,
+    /// else `./FasTex`.
+    pub fn open_default() -> io::Result<Self> {
+        if let Some(base) = std::env::var_os("FASTEX_PROJECTS_DIR")
+            .or_else(|| std::env::var_os("PHITEX_PROJECTS_DIR"))
+        {
+            return Self::at(PathBuf::from(base));
+        }
+        if let Some(root) = load_preference() {
+            return Self::at_root(root);
+        }
+        let base = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(|home| PathBuf::from(home).join("Documents").join("FasTex"))
+            .unwrap_or_else(|| PathBuf::from("FasTex"));
+        Self::at(migrate_legacy_root(base))
+    }
+
+    /// The default: `<base>/projects`.
+    pub fn at(base: PathBuf) -> io::Result<Self> {
+        Self::at_root(base.join("projects"))
+    }
+
+    /// An explicit projects root (used by the preference).
+    pub fn at_root(root: PathBuf) -> io::Result<Self> {
+        fs::create_dir_all(&root)?;
+        Ok(Self {
+            root: Arc::new(RwLock::new(root)),
+        })
+    }
+
+    pub fn root(&self) -> PathBuf {
+        self.root
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Move every project to `new_root` and remember it as the default.
+    /// The target must be empty if it exists.
+    pub fn relocate(&self, new_root: PathBuf) -> io::Result<PathBuf> {
+        let old = self.root();
+        if old == new_root {
+            save_preference(&new_root)?;
+            return Ok(new_root);
+        }
+        if new_root.starts_with(&old) || old.starts_with(&new_root) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the new folder must not contain, or be inside, the old one",
+            ));
+        }
+        if new_root.exists() {
+            let mut entries = fs::read_dir(&new_root)?;
+            if entries.next().is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "choose an empty folder for the projects",
+                ));
+            }
+        } else {
+            fs::create_dir_all(&new_root)?;
+        }
+
+        if old.exists() {
+            match fs::rename(&old, &new_root) {
+                Ok(()) => {}
+                Err(_) => {
+                    copy_dir(&old, &new_root)?;
+                    fs::remove_dir_all(&old)?;
+                }
+            }
+        }
+
+        *self
+            .root
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = new_root.clone();
+        save_preference(&new_root)?;
+        Ok(new_root)
+    }
+
+    /// Create a project from files the File menu's Open read from a folder.
+    pub fn create_project(
+        &self,
+        id: &str,
+        name: &str,
+        main: &str,
+        files: BTreeMap<String, String>,
+        binaries: BTreeMap<String, Vec<u8>>,
+        engine: &str,
+    ) -> io::Result<()> {
+        let mut file_names = Vec::new();
+        let mut file_values = Map::new();
+        for (name, text) in files {
+            file_names.push(name.clone());
+            file_values.insert(name, json!(text));
+        }
+        let mut binary_names = Vec::new();
+        let mut binary_values = Map::new();
+        for (name, bytes) in binaries {
+            binary_names.push(name.clone());
+            binary_values.insert(name, json!(B64.encode(bytes)));
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let value = json!({
+            "id": id,
+            "name": name,
+            "main": main,
+            "engine": engine,
+            "updated": now,
+            "files": file_values,
+            "binaries": binary_values,
+        });
+        self.write_project(id, &value)?;
+        Ok(())
+    }
+
+    /// The project's folder (for Tools → Open project folder / Save As).
+    pub fn project_path(&self, id: &str) -> io::Result<PathBuf> {
+        self.project_dir(id)
+    }
+
+    pub fn all(&self, store: &str) -> io::Result<Option<Value>> {
+        match store {
+            "web.projects" => self.all_projects().map(Some),
+            "web.versions" => self.all_versions().map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn get(&self, store: &str, key: &str) -> io::Result<Option<Value>> {
+        match store {
+            "web.projects" => self.get_project(key),
+            "web.versions" => self.get_version(key),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn write(&self, ops: &[(String, String, Option<Value>)]) -> io::Result<()> {
+        for (store, key, value) in ops {
+            match store.as_str() {
+                "web.projects" => match value {
+                    Some(v) => self.write_project(key, v)?,
+                    None => self.delete_project(key)?,
+                },
+                "web.versions" => match value {
+                    Some(v) => self.write_version(key, v)?,
+                    None => self.delete_version(key)?,
+                },
+                other => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("not a disk store: {other}"),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn clear(&self, stores: &[String]) -> io::Result<()> {
+        for store in stores {
+            match store.as_str() {
+                "web.projects" => {
+                    let root = self.root();
+                    if root.exists() {
+                        fs::remove_dir_all(&root)?;
+                    }
+                    fs::create_dir_all(&root)?;
+                }
+                "web.versions" => self.clear_versions()?,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn project_dir(&self, id: &str) -> io::Result<PathBuf> {
+        let id = safe_component(id)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad project id"))?;
+        Ok(self.root().join(id))
+    }
+
+    fn write_project(&self, key: &str, value: &Value) -> io::Result<()> {
+        let dir = self.project_dir(key)?;
+        fs::create_dir_all(&dir)?;
+
+        let old = read_meta(&dir).unwrap_or_else(|| json!({}));
+        let old_files = names_of(&old, "file_names");
+        let old_bins = names_of(&old, "binary_names");
+
+        let mut file_names = BTreeSet::new();
+        if let Some(files) = value.get("files").and_then(Value::as_object) {
+            for (name, text) in files {
+                let Some(rel) = safe_rel(name) else { continue };
+                let Some(text) = text.as_str() else { continue };
+                write_file(&dir.join(&rel), text.as_bytes())?;
+                file_names.insert(name.clone());
+            }
+        }
+
+        let mut binary_names = BTreeSet::new();
+        if let Some(bins) = value.get("binaries").and_then(Value::as_object) {
+            for (name, data) in bins {
+                let Some(rel) = safe_rel(name) else { continue };
+                let Some(text) = data.as_str() else { continue };
+                let bytes = B64.decode(text).map_err(|e| {
+                    io::Error::new(io::ErrorKind::InvalidData, format!("{name}: {e}"))
+                })?;
+                write_file(&dir.join(&rel), &bytes)?;
+                binary_names.insert(name.clone());
+            }
+        }
+
+        // Remove files the project no longer has, but never the metadata or
+        // the versions directory.
+        for old in old_files.union(&old_bins) {
+            if file_names.contains(old) || binary_names.contains(old) {
+                continue;
+            }
+            if let Some(rel) = safe_rel(old) {
+                let _ = fs::remove_file(dir.join(rel));
+            }
+        }
+
+        let mut meta = value.clone();
+        if let Some(obj) = meta.as_object_mut() {
+            obj.remove("files");
+            obj.remove("binaries");
+            obj.insert("file_names".into(), json!(file_names));
+            obj.insert("binary_names".into(), json!(binary_names));
+            if !obj.contains_key("id") {
+                obj.insert("id".into(), json!(key));
+            }
+        }
+        write_json(&dir.join(META), &meta)
+    }
+
+    fn read_project(&self, id: &str) -> io::Result<Option<Value>> {
+        let dir = self.project_dir(id)?;
+        let Some(meta) = read_meta(&dir) else {
+            return Ok(None);
+        };
+        let mut value = meta;
+        let mut files = Map::new();
+        let mut bins = Map::new();
+        for name in names_of(&value, "file_names") {
+            let Some(rel) = safe_rel(&name) else { continue };
+            match fs::read(dir.join(rel)) {
+                Ok(bytes) => {
+                    if let Ok(text) = String::from_utf8(bytes) {
+                        files.insert(name, json!(text));
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        for name in names_of(&value, "binary_names") {
+            let Some(rel) = safe_rel(&name) else { continue };
+            match fs::read(dir.join(rel)) {
+                Ok(bytes) => {
+                    bins.insert(name, json!(B64.encode(bytes)));
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if let Some(obj) = value.as_object_mut() {
+            obj.remove("file_names");
+            obj.remove("binary_names");
+            obj.insert("files".into(), Value::Object(files));
+            obj.insert("binaries".into(), Value::Object(bins));
+            obj.entry("id".to_string()).or_insert_with(|| json!(id));
+        }
+        Ok(Some(value))
+    }
+
+    fn get_project(&self, id: &str) -> io::Result<Option<Value>> {
+        self.read_project(id)
+    }
+
+    fn all_projects(&self) -> io::Result<Value> {
+        let mut out = Map::new();
+        let root = self.root();
+        if root.exists() {
+            for ent in fs::read_dir(&root)? {
+                let ent = ent?;
+                if !ent.file_type()?.is_dir() {
+                    continue;
+                }
+                let id = ent.file_name().to_string_lossy().into_owned();
+                if let Some(p) = self.read_project(&id)? {
+                    out.insert(id, p);
+                }
+            }
+        }
+        Ok(Value::Object(out))
+    }
+
+    fn delete_project(&self, id: &str) -> io::Result<()> {
+        let dir = self.project_dir(id)?;
+        match fs::remove_dir_all(dir) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn version_path(&self, project: &str, at: &str) -> io::Result<PathBuf> {
+        let dir = self.project_dir(project)?;
+        let at = safe_component(at)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad version id"))?;
+        Ok(dir.join(PRIVATE).join(VERSIONS).join(format!("{at}.json")))
+    }
+
+    fn write_version(&self, key: &str, value: &Value) -> io::Result<()> {
+        let project = value
+            .get("project")
+            .and_then(Value::as_str)
+            .or_else(|| key.split_once('/').map(|(p, _)| p))
+            .unwrap_or_default()
+            .to_owned();
+        let at = value
+            .get("at")
+            .and_then(|v| v.as_u64().map(|n| n.to_string()))
+            .or_else(|| key.split_once('/').map(|(_, a)| a.to_owned()))
+            .unwrap_or_default();
+        let path = self.version_path(&project, &at)?;
+        write_json(&path, value)
+    }
+
+    fn read_version(&self, project: &str, at: &str) -> io::Result<Option<Value>> {
+        let path = self.version_path(project, at)?;
+        Ok(read_json(&path))
+    }
+
+    fn get_version(&self, key: &str) -> io::Result<Option<Value>> {
+        let Some((project, at)) = key.split_once('/') else {
+            return Ok(None);
+        };
+        self.read_version(project, at)
+    }
+
+    fn delete_version(&self, key: &str) -> io::Result<()> {
+        let Some((project, at)) = key.split_once('/') else {
+            return Ok(());
+        };
+        let path = self.version_path(project, at)?;
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn all_versions(&self) -> io::Result<Value> {
+        let mut out = Map::new();
+        let root = self.root();
+        if root.exists() {
+            for ent in fs::read_dir(&root)? {
+                let ent = ent?;
+                if !ent.file_type()?.is_dir() {
+                    continue;
+                }
+                let versions = ent.path().join(PRIVATE).join(VERSIONS);
+                let Ok(rd) = fs::read_dir(&versions) else {
+                    continue;
+                };
+                for v in rd {
+                    let v = v?;
+                    if v.file_type()?.is_file() {
+                        if let Some(value) = read_json(&v.path()) {
+                            if let Some(id) = value.get("id").and_then(Value::as_str) {
+                                out.insert(id.to_owned(), value);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Value::Object(out))
+    }
+
+    fn clear_versions(&self) -> io::Result<()> {
+        let root = self.root();
+        if !root.exists() {
+            return Ok(());
+        }
+        for ent in fs::read_dir(&root)? {
+            let ent = ent?;
+            if !ent.file_type()?.is_dir() {
+                continue;
+            }
+            let versions = ent.path().join(PRIVATE).join(VERSIONS);
+            if versions.exists() {
+                fs::remove_dir_all(versions)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn names_of(value: &Value, key: &str) -> BTreeSet<String> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn read_meta(dir: &Path) -> Option<Value> {
+    read_json(&dir.join(META))
+}
+
+fn read_json(path: &Path) -> Option<Value> {
+    let bytes = fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn write_json(path: &Path, value: &Value) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let text = serde_json::to_vec_pretty(value)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    fs::write(path, text)
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, bytes)
+}
+
+/// A pre-rename install kept its projects under `Documents\PhiTeX`. Move that
+/// folder once, so renaming the app does not strand existing projects.
+fn migrate_legacy_root(base: PathBuf) -> PathBuf {
+    if base.exists() {
+        return base;
+    }
+    let legacy = base.with_file_name("PhiTeX");
+    if legacy.is_dir() {
+        if fs::rename(&legacy, &base).is_ok() {
+            return base;
+        }
+        return legacy;
+    }
+    base
+}
+
+fn config_path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA")
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
+        .or_else(|| std::env::var_os("LOCALAPPDATA"))
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(|home| PathBuf::from(home).join(".config").into_os_string())
+        })
+        .map(|base| {
+            PathBuf::from(base)
+                .join("org.fastex.desktop")
+                .join("preferences.json")
+        })
+}
+
+/// The pre-rename app wrote its preference under `org.phitex.desktop`.
+fn legacy_config_path() -> Option<PathBuf> {
+    let path = config_path()?;
+    let dir = path.parent()?.parent()?;
+    Some(dir.join("org.phitex.desktop").join("preferences.json"))
+}
+
+fn load_preference() -> Option<PathBuf> {
+    let path = config_path()?;
+    let text = fs::read_to_string(&path).ok().or_else(|| {
+        legacy_config_path()
+            .and_then(|legacy| fs::read_to_string(legacy).ok())
+    })?;
+    let prefs: Preferences = serde_json::from_str(&text).ok()?;
+    prefs.projects_dir.map(PathBuf::from)
+}
+
+fn save_preference(root: &Path) -> io::Result<()> {
+    let Some(path) = config_path() else {
+        return Ok(());
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let prefs = Preferences {
+        projects_dir: Some(root.to_string_lossy().into_owned()),
+    };
+    let text = serde_json::to_vec_pretty(&prefs)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    fs::write(path, text)
+}
+
+fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for ent in fs::read_dir(from)? {
+        let ent = ent?;
+        let ft = ent.file_type()?;
+        let dest = to.join(ent.file_name());
+        if ft.is_dir() {
+            copy_dir(&ent.path(), &dest)?;
+        } else if ft.is_file() {
+            fs::copy(ent.path(), dest)?;
+        }
+    }
+    Ok(())
+}
+
+fn safe_component(s: &str) -> Option<String> {
+    if s.is_empty()
+        || s == "."
+        || s == ".."
+        || s.len() > 200
+        || s.contains('/')
+        || s.contains('\\')
+        || s.contains(':')
+        || s.contains('\0')
+    {
+        return None;
+    }
+    Some(s.to_owned())
+}
+
+fn safe_rel(s: &str) -> Option<PathBuf> {
+    let s = s.replace('\\', "/");
+    if s.is_empty() || s.starts_with('/') || s.contains(':') || s.contains('\0') {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for part in s.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.len() > 200 {
+            return None;
+        }
+        out.push(part);
+    }
+    if out.as_os_str().is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relocate_moves_projects_and_remembers_root() {
+        let tmp = std::env::temp_dir().join(format!("fastex-store-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let old = tmp.join("old-projects");
+        let new = tmp.join("new-projects");
+        let config = tmp.join("appdata");
+        fs::create_dir_all(old.join("sample-Article")).unwrap();
+        fs::write(old.join("sample-Article/main.tex"), "hello").unwrap();
+
+        // Preferences live under %APPDATA%; point that at the test tree.
+        std::env::set_var("APPDATA", &config);
+        let store = DiskStore::at_root(old.clone()).unwrap();
+        let root = store.relocate(new.clone()).unwrap();
+
+        assert_eq!(root, new);
+        assert_eq!(fs::read_to_string(new.join("sample-Article/main.tex")).unwrap(), "hello");
+        assert!(!old.exists());
+        assert_eq!(load_preference().unwrap(), new);
+        assert!(config.join("org.fastex.desktop/preferences.json").exists());
+
+        fs::remove_dir_all(&tmp).ok();
+    }
+}

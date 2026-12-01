@@ -1,0 +1,95 @@
+name: build
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1" # every Monday
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# Pin this to a tag or commit for reproducible releases. It is intentionally
+# hard-coded: action `with:` does not take the `env` context reliably.
+# UPSTREAM_REF: main
+
+jobs:
+  web:
+    name: web (upstream source)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: accl-kaust/PhiTeX-frontends
+          ref: main
+          path: upstream/PhiTeX-frontends
+      - name: submodule over HTTPS
+        run: |
+          cd upstream/PhiTeX-frontends
+          git -c url."https://github.com/".insteadOf=git@github.com: submodule update --init --depth 1 phitex
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: rust toolchain
+        run: |
+          cd upstream/PhiTeX-frontends/phitex
+          rustup toolchain install
+          rustup target add wasm32-wasip1-threads wasm32-wasip1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: upstream/PhiTeX-frontends/phitex -> ../target/phitex-wasm
+      - name: npm ci
+        run: npm ci
+        working-directory: upstream/PhiTeX-frontends
+      - name: minted wheels
+        run: |
+          pip download --no-deps --only-binary=:all: -d target/minted \
+            latexminted==0.7.1 latexrestricted==0.6.2 latex2pydata==0.5.0 pygments==2.19.1
+        working-directory: upstream/PhiTeX-frontends
+      - name: build the demo web tree
+        run: |
+          MINTED_WHEELS=target/minted tools/build/build.sh
+          tools/build/build-web.sh
+        working-directory: upstream/PhiTeX-frontends
+      - name: desktop store + UI bundle
+        run: |
+          node scripts/build-ui.mjs \
+            --frontends upstream/PhiTeX-frontends \
+            --engine upstream/PhiTeX-frontends/phitex \
+            --web upstream/PhiTeX-frontends/build/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phitex-web
+          path: upstream/PhiTeX-frontends/build/web
+          if-no-files-found: error
+
+  exe:
+    name: Windows exe
+    needs: web
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: phitex-web
+          path: web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - name: npm install
+        run: npm install
+      - name: tauri build
+        run: npm run build
+      - name: upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: phitex-windows
+          path: |
+            src-tauri/target/release/FasTex.exe
+            src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

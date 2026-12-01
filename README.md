@@ -1,0 +1,180 @@
+# FasTex Desktop (Tauri)
+
+把 **<https://demo.phitex.org/>** 的完整 Web 构建（PhiTeX 引擎）放进一个 Rust/Tauri 外壳，生成 Windows 桌面程序 **FasTex**。
+
+- 引擎和 UI：上游 `PhiTeX` + `PhiTeX-frontends`，本项目**只加一个平台适配层**；
+- 项目文件存在磁盘：`%USERPROFILE%\Documents\FasTex\projects\<id>\`，不再只存在 IndexedDB；
+- 从旧版升级：若 `Documents\FasTex` 不存在而 `Documents\PhiTeX` 存在，首次启动会自动改名迁移，旧偏好也会继续读取；
+- 本地静态服务器：给页面加 `COOP`/`COEP`，让 WASM 线程（`SharedArrayBuffer`）能跑；
+- 固定 origin：`http://127.0.0.1:17817`，保证 IndexedDB 的宏包缓存不因端口变化而“消失”；
+- 资源嵌入 exe：`include_dir!` 把 `web/` 编进二进制，单文件即可运行（仍需系统 WebView2）；
+- 打包：Tauri 2 → NSIS 安装器 + 可执行文件。
+
+## 目录
+
+```
+src-tauri/              Tauri 2 Rust 外壳
+  src/main.rs           创建窗口、加载本地 viewer、外部链接/下载处理
+  src/server.rs         静态文件服务器 + COOP/COEP + /api/store
+  src/store.rs          项目/版本 → Documents\FasTex 的磁盘存储
+  tauri.conf.json       窗口、图标、NSIS、WebView2 bootstrapper
+desktop/web-platform.ts 桌面版平台适配：项目走磁盘，缓存仍走 IndexedDB
+desktop/fastex-logo.png FasTex 页面 logo；desktop/fastex-icon.png 为应用图标母图
+ui/                     占位前端（实际页面来自 web/）
+web/                    组装好的 demo 构建（生成，不提交）
+upstream/               PhiTeX / PhiTeX-frontends 源码快照（生成，不提交）
+.cache/                 VSIX 下载/解压缓存（生成，不提交）
+scripts/assemble-vsix.mjs  快速组装：VSIX 引擎 + demo UI，并重建桌面 UI
+scripts/build-ui.mjs       把 desktop/web-platform.ts 打进 web/dist/web.js，并写入 FasTex 品牌
+scripts/brand-web.mjs      替换页面标题、logo、favorite 与“Runs on your desktop”副标题
+scripts/mirror-demo.mjs    从 demo.phitex.org 镜像完整构建（慢，但最贴近线上）
+scripts/sync-upstream.ps1  下载两个上游仓库的快照
+scripts/build-web-wsl.sh   在 WSL/Linux 从源码构建 build/web
+.github/workflows/      从源码构建 web + 桌面 UI + 在 Windows 出 exe
+```
+
+## 本地构建（Windows）
+
+前置：Node 20+、Rust（MSVC toolchain）、WebView2 Runtime（Win10/11 一般已有）。
+
+```powershell
+npm install
+
+# 1) 上游源码快照（用于 TeX 树、字体、shims 和后续源码构建）
+npm run sync
+
+# 2a) 快速组装：VSIX 的引擎/格式/TeX 树 + demo 的页面和 UI bundle
+npm run assemble
+
+# 2b) 或者：从线上 demo 镜像完整构建（更接近线上，但 Cloudflare 可能很慢）
+# npm run mirror
+
+# 2c) 如果 2b 没自动做：把桌面平台层打进 UI bundle
+# npm run build:ui
+
+# 3) 构建
+npm run build
+
+# 改了 desktop/fastex-icon.png 时，重新生成 src-tauri/icons
+# npx tauri icon desktop/fastex-icon.png
+```
+
+产物：
+
+- `src-tauri/target/release/FasTex.exe`（约 108 MB，`web/` 已嵌入，可单独拷走运行）
+- `src-tauri/target/release/bundle/nsis/FasTex_0.1.0_x64-setup.exe`（约 46 MB）
+- 本次已复制到 `dist/`：
+  - `dist/FasTex.exe`（绿色版）
+  - `dist/FasTex_0.1.0_x64-setup.exe`（安装后程序名为 `FasTex.exe`）
+  - `dist/SHA256SUMS.txt`
+
+> `web/` 被 `.gitignore` 忽略。CI 会从源码构建它，所以仓库本身不需要提交这 100 MB。
+>
+> `npm run assemble` 用的是 VS Code 扩展包（1.0.4）里的引擎/格式/TeX 树，页面和三个 UI bundle 来自 demo；两者同属 1.0.4，页面的 `frame`/`text`/编辑重建已验证。若要求“引擎构建 hash 与线上 demo 完全一致”，用 `npm run mirror` 或 CI 的源码构建。
+
+## 验证
+
+应用内置了 WebView2 远程调试入口（只在设置了环境变量时）：
+
+```powershell
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9334"
+.\src-tauri\target\release\FasTex.exe
+node scripts/verify-app.mjs 9334
+```
+
+检查项：
+
+- `location.href` 是 `http://127.0.0.1:17817/`
+- `crossOriginIsolated === true`，`SharedArrayBuffer` 可用
+- 首屏页面 canvas 有非白像素（不是空白页）
+- 修改正文一个词后，`frame.text` 中出现新词（增量重建真的发生）
+
+## 菜单栏
+
+Tauri 原生菜单（Windows 窗口标题栏下方）：
+
+| 菜单 | 项目 | 功能 |
+|---|---|---|
+| **文件** | 新建 | 新建一个空白 `main.tex` 项目 |
+| | 打开… | 选择一个 LaTeX 项目文件夹，导入到 `Documents\FasTex\projects` 并打开 |
+| | 保存 | 立即把当前项目保存到磁盘 |
+| | 另存为… | 把当前编辑器里的 `.tex` 保存为选择的 `.tex` 文件（原项目不变） |
+| | 退出 | 关闭应用 |
+| **工具** | 打开项目文件夹 | 在资源管理器中打开项目根目录 |
+| | 重新加载界面 | 刷新 WebView |
+| | 清除宏包缓存… | 清空 IndexedDB 的 Shelf/core 缓存 |
+| **公式** | 插入行内公式 / 行间公式 / equation 环境 / 分式 / 根式 | 在 CodeMirror 光标处插入对应 LaTeX |
+| **帮助** | 偏好设置… | 选择“新建文档的默认保存地址”，现有项目会一起移动过去 |
+| | 关于 FasTex / demo.phitex.org / 文档 | 打开信息或网页 |
+
+- 菜单是 Rust 侧的 `tauri::menu` 原生菜单；
+- 页面侧通过 `window.phitexDesktop` 暴露 `newProject` / `save` / `openProject` / `insert` / `clearCache`；
+- `scripts/build-ui.mjs` 会把 `desktop/main-bridge.txt` 和 `desktop/editor-insert.txt` 插入上游源码，所以 `npm run sync` 后重新构建不会丢菜单桥。
+
+## 项目在磁盘上
+
+项目不再存 IndexedDB，而是：
+
+```text
+%USERPROFILE%\Documents\FasTex\projects\<项目 id>\
+  project.json              name/main/engine/updated，以及文件清单
+  main.tex                  ← 真正的 .tex 文件，可直接用别的编辑器改
+  phitex-logo.pdf           ← 二进制文件（图片、PDF）原样保存
+  .phitex\versions\<at>.json  ← Compare 用的版本快照
+```
+
+- 可用 `FASTEX_PROJECTS_DIR`（兼容旧的 `PHITEX_PROJECTS_DIR`）改根目录（默认 `%USERPROFILE%\Documents\FasTex`）；
+- 也可在 **帮助 → 偏好设置…** 中选择新的项目根目录（目录需为空）；选择后现有项目会移动过去，偏好保存在 `%APPDATA%\org.fastex.desktop\preferences.json`；
+- `project.json` 只是元数据；`.tex`/图片以磁盘文件为准，外部编辑后重启应用会读回；
+- 删除项目会删除整个项目目录；
+- 宏包缓存、core 状态仍在 IndexedDB（`%LOCALAPPDATA%\org.fastex.desktop`），清 WebView2 数据只丢缓存，不丢项目；
+- 旧的 IndexedDB 项目**不会自动迁移**；需要的话先在旧版本导出 ZIP，再导入。
+
+实现方式：`desktop/web-platform.ts` 只替换 `platform().kv` 中 `web.projects` / `web.versions` 两处，`store.ts` 和 demo UI 不改；Rust 的 `store.rs` 通过本地 `/api/store` 读写磁盘。
+
+## 持续跟进上游
+
+本项目的原则：**不 fork、不 vendoring**。
+
+- `npm run sync` 下载 `accl-kaust/PhiTeX` 与 `accl-kaust/PhiTeX-frontends` 的 `main` 快照到 `upstream/`；
+- `.github/workflows/build.yml` 每周/手动运行：
+  1. Ubuntu：按上游 `deploy-demo.yml` 的方式构建 `build/web`（Rust→WASM、formats、Shelf、minted），再运行 `scripts/build-ui.mjs` 把磁盘项目适配层打进去；
+  2. Windows：把 `build/web` 放进 `web/`，运行 `npm run build`，上传 exe。
+- 上游 UI/引擎更新 **不需要合并代码**，下一次构建自动带上；
+- 需要稳定发版时，把 `.github/workflows/build.yml` 里 `actions/checkout` 的 `ref: main` 固定到 tag/commit。
+
+本地 `npm run assemble` 会自动运行 `build-ui`（如果 `upstream/PhiTeX-frontends` 存在）；`npm run mirror` 是纯线上快照，之后要再跑一次：
+
+```powershell
+npm run mirror
+npm run build:ui
+npm run build
+```
+
+源码构建走 CI 或 WSL：
+
+```bash
+# WSL/Ubuntu，先 npm run sync
+wsl bash scripts/build-web-wsl.sh
+npm run build:ui
+npm run build
+```
+
+## 为什么需要本地服务器
+
+`demo.phitex.org` 的 `core.wasm` 是 `wasm32-wasip1-threads`，需要：
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: credentialless
+```
+
+`tauri://` / `file://` 不带这些头。`server.rs` 在 `127.0.0.1:17817` 提供 `web/`，并设置头；页面因此 `crossOriginIsolated === true`。
+
+端口被占用时会尝试 `17818..17827`；固定端口是为了 IndexedDB 的 origin 稳定，正常情况下不会换。
+
+## 已知事项
+
+- 首次编译某个引擎/宏包时仍需联网从 Shelf 拉取；之后缓存。清空 WebView2 数据只丢缓存，项目在 `Documents\FasTex`。
+- 页面里的“下载 ZIP/PDF”、上传 ZIP、打印依赖 WebView2 的默认行为；`on_download` 对 `blob:` 下载保留 WebView2 的默认命名，对 http(s) 下载保存到 `Downloads`。
+- 本项目按 **AGPL-3.0-only** 分发（因为它包含/链接 AGPL 的 PhiTeX 构建）；保留上游 `LICENSE`/`NOTICE`。
