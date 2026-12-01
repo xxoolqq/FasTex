@@ -30,6 +30,15 @@ jobs:
         run: |
           cd upstream/PhiTeX-frontends
           git -c url."https://github.com/".insteadOf=git@github.com: submodule update --init --depth 1 phitex
+```yaml
+      - name: patch the CJK.enc lookup (\\input uses kpathsea's tex format)
+        run: |
+          cd upstream/PhiTeX-frontends/phitex
+          if git apply --reverse --check ../../../patches/phitex-cjk-enc.patch 2>/dev/null; then
+            echo "CJK.enc patch already applied"
+          else
+            git apply ../../../patches/phitex-cjk-enc.patch
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 24

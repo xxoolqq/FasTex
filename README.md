@@ -155,6 +155,28 @@ npm run verify:texlab
 ```
 
 
+## pdfLaTeX + ctex（CJK.enc 已知问题）
+
+旧版 PhiTeX 的 WASM host 把 `\input CJK.enc` 按字体编码格式（`enc`）查找，而它实际在
+`tex/latex/cjk/texinput/CJK.enc`（TeX 的 `tex` 格式）里，于是报：
+
+```text
+I can't find file (.../CJK.sty, line 544, ...)
+```
+
+这不是文档源码的问题。修复在 `patches/phitex-cjk-enc.patch`：
+
+- `Host::locate` 用于 TeX 自己的 `\input`/`\openin`，固定走 `tex` 格式；
+- 新增 `Host::locate_font`，字体侧仍按扩展名选择 TFM/VF/map/enc；
+- `relocate` 按 finder key（`FONT_KEY`）区分两者。
+
+CI 的 `web` job 在构建引擎前会自动应用该 patch；**预编译的 demo/VSIX 引擎仍带旧行为**。
+因此：
+
+- 使用当前预编译 `web` 时，`ctex` 请选 **XeLaTeX**（走 xeCJK，不加载 `CJK.sty`）；
+- 要用 pdfLaTeX + `\usepackage{ctex}`，请用本次源码构建的 `web`（CI 产物），
+  或在本地重新构建引擎后再打包。
+
 ## 项目在磁盘上
 
 项目不再存 IndexedDB，而是：

@@ -1,0 +1,179 @@
+diff --git a/crates/wasm/live/src/files.rs b/crates/wasm/live/src/files.rs
+index 30ff661..bf14962 100644
+--- a/crates/wasm/live/src/files.rs
++++ b/crates/wasm/live/src/files.rs
+@@ -214,11 +214,19 @@ impl Files {
+     }
+ 
+     /// Where `name` is for `engine` (the path the engine reports), waiting
+-    /// for the host if it must be asked; none: nowhere.
++    /// for the host if it must be asked; none: nowhere. The font side's
++    /// lookup: the format its extension names.
+     pub fn locate(self: &Arc<Self>, name: &str, engine: &'static str) -> Option<String> {
+         self.find(name, engine).map(|(p, _)| p)
+     }
+ 
++    /// Where TeX's own file `name` is (`\input`, `\openin`): kpathsea's
++    /// `tex` format whatever its extension (so `\input CJK.enc` reads
++    /// TEXINPUTS's `CJK.enc`, not an encoding of ENCFONTS's).
++    pub fn locate_tex(self: &Arc<Self>, name: &str, engine: &'static str) -> Option<String> {
++        self.find_in(name, "tex", engine).map(|(p, _)| p)
++    }
++
+     /// The bytes at `path`, as [`Files::locate`] gave it (none: not given).
+     pub fn read(&self, path: &str) -> Option<Arc<Vec<u8>>> {
+         if path.starts_with(shelf::TL) {
+@@ -276,16 +284,27 @@ impl Files {
+     /// ([`phitex_live::host::Host::relocate`]: a loaded graph's inputs
+     /// checked; the CLI's `--shelf` answers the same from its index).
+     pub fn relocate(self: &Arc<Self>, name: &str, engine: &'static str) -> Option<String> {
++        self.relocate_in(name, shelf::format_of(name), engine)
++    }
++
++    /// [`Files::relocate`] in kpathsea format `format` (the key's own:
++    /// `tex` for TeX's, the extension's for the font side's).
++    pub fn relocate_in(
++        self: &Arc<Self>,
++        name: &str,
++        format: &str,
++        engine: &'static str,
++    ) -> Option<String> {
+         let search = self.lock().search.clone();
+         let searched =
+             !(name.starts_with('/') || name.starts_with("./") || name.starts_with("../"));
+         let Some(search) = search.filter(|_| searched) else {
+-            return self.relocate_default(name, engine);
++            return self.relocate_default_in(name, format, engine);
+         };
+         for e in &search.elements {
+             match e {
+                 phitex_live::latexmkrc::Element::Default => {
+-                    if let Some(p) = self.relocate_default(name, engine) {
++                    if let Some(p) = self.relocate_default_in(name, format, engine) {
+                         return Some(p);
+                     }
+                 }
+@@ -302,7 +321,12 @@ impl Files {
+         None
+     }
+ 
+-    fn relocate_default(self: &Arc<Self>, name: &str, engine: &'static str) -> Option<String> {
++    fn relocate_default_in(
++        self: &Arc<Self>,
++        name: &str,
++        format: &str,
++        engine: &'static str,
++    ) -> Option<String> {
+         let s = self.lock();
+         if let Some(Entry::Given(f)) = s.by_name.get(name) {
+             return f.as_ref().map(|(p, _)| p.clone());
+@@ -314,7 +338,7 @@ impl Files {
+             return self.by_name(s, name).map(|(p, _)| p);
+         }
+         drop(s);
+-        let rel = ix.resolve(name, shelf::format_of(name), engine)?;
++        let rel = ix.resolve(name, format, engine)?;
+         Some(format!("{}{rel}", shelf::TL))
+     }
+ 
+@@ -346,18 +370,29 @@ impl Files {
+     }
+ 
+     fn find(self: &Arc<Self>, name: &str, engine: &'static str) -> Option<Kept> {
++        self.find_in(name, shelf::format_of(name), engine)
++    }
++
++    /// [`Files::find`] in kpathsea format `format`: the font side's by
++    /// its extension, TeX's own always `tex`.
++    fn find_in(
++        self: &Arc<Self>,
++        name: &str,
++        format: &str,
++        engine: &'static str,
++    ) -> Option<Kept> {
+         let search = self.lock().search.clone();
+         // (an absolute name, or one from ./ or ../, is not searched:
+         // kpathsea's rule)
+         let searched =
+             !(name.starts_with('/') || name.starts_with("./") || name.starts_with("../"));
+         let Some(search) = search.filter(|_| searched) else {
+-            return self.find_default(name, engine);
++            return self.find_default_in(name, format, engine);
+         };
+         for e in &search.elements {
+             match e {
+                 phitex_live::latexmkrc::Element::Default => {
+-                    if let Some(f) = self.find_default(name, engine) {
++                    if let Some(f) = self.find_default_in(name, format, engine) {
+                         return Some(f);
+                     }
+                 }
+@@ -374,7 +409,12 @@ impl Files {
+         None
+     }
+ 
+-    fn find_default(self: &Arc<Self>, name: &str, engine: &'static str) -> Option<Kept> {
++    fn find_default_in(
++        self: &Arc<Self>,
++        name: &str,
++        format: &str,
++        engine: &'static str,
++    ) -> Option<Kept> {
+         let s = self.lock();
+         if let Some(Entry::Given(f)) = s.by_name.get(name) {
+             return f.clone();
+@@ -386,7 +426,7 @@ impl Files {
+             return self.by_name(s, name);
+         }
+         drop(s);
+-        let (path, bytes) = self.shelf(engine)?.find(name)?;
++        let (path, bytes) = self.shelf(engine)?.find_in(name, format)?;
+         Some((path, bytes))
+     }
+ 
+diff --git a/crates/wasm/live/src/live.rs b/crates/wasm/live/src/live.rs
+index 1b8a830..a7adca6 100644
+--- a/crates/wasm/live/src/live.rs
++++ b/crates/wasm/live/src/live.rs
+@@ -103,12 +103,23 @@ fn dpx_suffix(format: phitex_live::dvipdf::Format) -> &'static str {
+ 
+ impl Host for Shelf {
+     fn locate(&self, name: &str) -> Option<PathBuf> {
+-        let found = self.files.locate(name, self.engine).map(PathBuf::from);
++        let found = self
++            .files
++            .locate_tex(name, self.engine)
++            .map(PathBuf::from);
+         // (the host's turn, without threads: the files' locks let go)
+         crate::session::let_host_in();
+         found
+     }
+ 
++    /// The font side's file: the format its extension names (a TFM, a VF,
++    /// a map, an encoding, a font file).
++    fn locate_font(&self, name: &str) -> Option<PathBuf> {
++        let found = self.files.locate(name, self.engine).map(PathBuf::from);
++        crate::session::let_host_in();
++        found
++    }
++
+     fn read(&self, path: &Path) -> Option<Vec<u8>> {
+         let b = self.files.read(&path.to_string_lossy()).map(|b| b.to_vec());
+         crate::session::let_host_in();
+@@ -139,8 +150,14 @@ impl Host for Shelf {
+     /// [`Files::relocate`]: where a loaded graph's input is now, from
+     /// what the host gave and Shelf's index, nothing fetched.
+     fn relocate(&self, key: &str) -> Option<PathBuf> {
+-        let name = phitex_tex::font_name(key).unwrap_or(key);
+-        let found = self.files.relocate(name, self.engine).map(PathBuf::from);
++        let (name, format) = match phitex_tex::font_name(key) {
++            Some(name) => (name, phitex_shelf::format_of(name)),
++            None => (key, "tex"),
++        };
++        let found = self
++            .files
++            .relocate_in(name, format, self.engine)
++            .map(PathBuf::from);
+         crate::session::let_host_in();
+         found
+     }
