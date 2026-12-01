@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod lsp;
 mod server;
 mod store;
 
@@ -9,15 +10,19 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use tauri::menu::{MenuBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItemKind, SubmenuBuilder};
 use tauri::Wry;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use crate::lsp::Lsp;
 use crate::store::DiskStore;
 
 fn main() {
     let store = open_store().expect("FasTex projects directory");
     let menu_store = store.clone();
+    let lsp = Lsp::new(store.clone());
+    let menu_lsp = lsp.clone();
+    let setup_lsp = lsp.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -27,13 +32,21 @@ fn main() {
             }
         }))
         .on_menu_event(move |app, event| {
-            handle_menu(app, &menu_store, event.id().as_ref());
+            handle_menu(app, &menu_store, &menu_lsp, event.id().as_ref());
         })
         .setup(move |app| {
-            let menu = build_menu(app.handle())?;
+            let menu = build_menu(
+                app.handle(),
+                setup_lsp.pref_enabled() && setup_lsp.available(),
+            )?;
             app.set_menu(menu.clone())?;
 
-            let port = server::start(store.clone())?;
+            let port = server::start(store.clone(), setup_lsp.clone())?;
+            // A missing sidecar or a failed listener must not keep the editor
+            // from starting; the page simply sees `enabled: false`.
+            if let Err(e) = setup_lsp.start(port) {
+                eprintln!("language service unavailable: {e}");
+            }
             let url: tauri::Url = format!("http://127.0.0.1:{port}/").parse()?;
 
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
@@ -41,8 +54,7 @@ fn main() {
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(900.0, 600.0)
                 .on_navigation(|url| {
-                    let local = url.host_str() == Some("127.0.0.1")
-                        || url.scheme() == "tauri";
+                    let local = url.host_str() == Some("127.0.0.1") || url.scheme() == "tauri";
                     if !local {
                         let _ = open::that(url.as_str());
                     }
@@ -60,9 +72,7 @@ fn main() {
                                 .filter(|s| !s.is_empty())
                             {
                                 if let Some(home) = std::env::var_os("USERPROFILE") {
-                                    *destination = PathBuf::from(home)
-                                        .join("Downloads")
-                                        .join(name);
+                                    *destination = PathBuf::from(home).join("Downloads").join(name);
                                 }
                             }
                         }
@@ -94,7 +104,7 @@ fn open_store() -> io::Result<Arc<DiskStore>> {
     }
 }
 
-fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
+fn build_menu(app: &AppHandle, lsp_enabled: bool) -> tauri::Result<tauri::menu::Menu<Wry>> {
     let file = SubmenuBuilder::new(app, "文件")
         .text("file.new", "新建")
         .text("file.open", "打开…")
@@ -105,9 +115,19 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
         .text("file.exit", "退出")
         .build()?;
 
+    let lsp_item = CheckMenuItem::with_id(
+        app,
+        "tools.lsp",
+        "LaTeX 智能提示（texlab）",
+        true,
+        lsp_enabled,
+        None::<&str>,
+    )?;
     let tools = SubmenuBuilder::new(app, "工具")
         .text("tools.folder", "打开项目文件夹")
         .text("tools.reload", "重新加载界面")
+        .separator()
+        .item(&lsp_item)
         .separator()
         .text("tools.clear_cache", "清除宏包缓存…")
         .build()?;
@@ -135,7 +155,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<Wry>> {
         .build()
 }
 
-fn handle_menu(app: &AppHandle, store: &Arc<DiskStore>, id: &str) {
+fn handle_menu(app: &AppHandle, store: &Arc<DiskStore>, lsp: &Arc<Lsp>, id: &str) {
     match id {
         "file.new" => eval(app, "window.phitexDesktop?.newProject()"),
         "file.open" => open_folder(app, store),
@@ -149,6 +169,7 @@ fn handle_menu(app: &AppHandle, store: &Arc<DiskStore>, id: &str) {
             }
         }
         "tools.reload" => eval(app, "location.reload()"),
+        "tools.lsp" => toggle_lsp(app, store, lsp),
         "tools.clear_cache" => eval(app, "window.phitexDesktop?.clearCache()"),
 
         "formula.inline" => formula(app, "$ $", 1),
@@ -161,7 +182,8 @@ fn handle_menu(app: &AppHandle, store: &Arc<DiskStore>, id: &str) {
 
         "help.about" => {
             let text = format!(
-                "FasTex Desktop\n\nA Tauri shell around the PhiTeX engine.\n\nProjects: {}",
+                "FasTex Desktop\n\nA Tauri shell around the PhiTeX engine.\n\nLaTeX language service: texlab {} (GPL-3.0)\n\nProjects: {}",
+                crate::lsp::TEXLAB_VERSION,
                 store.root().display()
             );
             let _ = rfd::MessageDialog::new()
@@ -178,6 +200,42 @@ fn handle_menu(app: &AppHandle, store: &Arc<DiskStore>, id: &str) {
         }
         _ => {}
     }
+}
+
+fn toggle_lsp(app: &AppHandle, store: &Arc<DiskStore>, lsp: &Arc<Lsp>) {
+    if !lsp.available() {
+        toast(app, "未找到 texlab.exe，LaTeX 智能提示不可用", true);
+        if let Some(menu) = app.menu() {
+            if let Some(MenuItemKind::Check(item)) = menu.get("tools.lsp") {
+                let _ = item.set_checked(false);
+            }
+        }
+        return;
+    }
+    let on = !lsp.pref_enabled();
+    lsp.set_pref_enabled(on);
+    if let Err(e) = store.set_lsp_enabled(on) {
+        toast(
+            app,
+            &format!("Could not save the language-service setting: {e}"),
+            true,
+        );
+    }
+    if let Some(menu) = app.menu() {
+        if let Some(MenuItemKind::Check(item)) = menu.get("tools.lsp") {
+            let _ = item.set_checked(on);
+        }
+    }
+    toast(
+        app,
+        if on {
+            "LaTeX 智能提示已开启"
+        } else {
+            "LaTeX 智能提示已关闭"
+        },
+        false,
+    );
+    eval(app, "location.reload()");
 }
 
 fn eval(app: &AppHandle, js: &str) {
@@ -217,10 +275,7 @@ fn open_folder(app: &AppHandle, store: &Arc<DiskStore>) {
     };
     match import_folder(store, &dir) {
         Ok(id) => {
-            let js = format!(
-                "window.phitexDesktop?.openProject({})",
-                js_string(&id)
-            );
+            let js = format!("window.phitexDesktop?.openProject({})", js_string(&id));
             eval(app, &js);
         }
         Err(e) => toast(app, &format!("Could not open {}: {e}", dir.display()), true),
@@ -238,7 +293,11 @@ fn preferences(app: &AppHandle, store: &Arc<DiskStore>) {
     };
     match store.relocate(dir) {
         Ok(root) => {
-            toast(app, &format!("Projects now live in {}", root.display()), false);
+            toast(
+                app,
+                &format!("Projects now live in {}", root.display()),
+                false,
+            );
             eval(app, "location.reload()");
         }
         Err(e) => toast(app, &format!("Could not change the folder: {e}"), true),

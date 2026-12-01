@@ -38,9 +38,25 @@ pub struct DiskStore {
     root: Arc<RwLock<PathBuf>>,
 }
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Preferences {
+    #[serde(default)]
     projects_dir: Option<String>,
+    #[serde(default = "default_true")]
+    lsp_enabled: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            projects_dir: None,
+            lsp_enabled: true,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -236,10 +252,25 @@ impl DiskStore {
         Ok(())
     }
 
-    fn project_dir(&self, id: &str) -> io::Result<PathBuf> {
+    pub fn project_dir(&self, id: &str) -> io::Result<PathBuf> {
         let id = safe_component(id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad project id"))?;
         Ok(self.root().join(id))
+    }
+
+    /// Whether the LaTeX language service is on (default: yes).
+    pub fn lsp_enabled(&self) -> io::Result<bool> {
+        Ok(read_preferences().lsp_enabled)
+    }
+
+    /// Remember the language-service preference.
+    pub fn set_lsp_enabled(&self, on: bool) -> io::Result<()> {
+        let mut prefs = read_preferences();
+        if prefs.lsp_enabled == on {
+            return Ok(());
+        }
+        prefs.lsp_enabled = on;
+        write_preferences(&prefs)
     }
 
     fn write_project(&self, key: &str, value: &Value) -> io::Result<()> {
@@ -538,29 +569,44 @@ fn legacy_config_path() -> Option<PathBuf> {
     Some(dir.join("org.phitex.desktop").join("preferences.json"))
 }
 
-fn load_preference() -> Option<PathBuf> {
-    let path = config_path()?;
-    let text = fs::read_to_string(&path).ok().or_else(|| {
-        legacy_config_path()
-            .and_then(|legacy| fs::read_to_string(legacy).ok())
-    })?;
-    let prefs: Preferences = serde_json::from_str(&text).ok()?;
-    prefs.projects_dir.map(PathBuf::from)
+fn read_preferences() -> Preferences {
+    if let Some(path) = config_path() {
+        if let Ok(text) = fs::read_to_string(&path) {
+            if let Ok(prefs) = serde_json::from_str(&text) {
+                return prefs;
+            }
+        }
+    }
+    if let Some(legacy) = legacy_config_path() {
+        if let Ok(text) = fs::read_to_string(legacy) {
+            if let Ok(prefs) = serde_json::from_str(&text) {
+                return prefs;
+            }
+        }
+    }
+    Preferences::default()
 }
 
-fn save_preference(root: &Path) -> io::Result<()> {
+fn load_preference() -> Option<PathBuf> {
+    read_preferences().projects_dir.map(PathBuf::from)
+}
+
+fn write_preferences(prefs: &Preferences) -> io::Result<()> {
     let Some(path) = config_path() else {
         return Ok(());
     };
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let prefs = Preferences {
-        projects_dir: Some(root.to_string_lossy().into_owned()),
-    };
-    let text = serde_json::to_vec_pretty(&prefs)
+    let text = serde_json::to_vec_pretty(prefs)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     fs::write(path, text)
+}
+
+fn save_preference(root: &Path) -> io::Result<()> {
+    let mut prefs = read_preferences();
+    prefs.projects_dir = Some(root.to_string_lossy().into_owned());
+    write_preferences(&prefs)
 }
 
 fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
@@ -632,7 +678,10 @@ mod tests {
         let root = store.relocate(new.clone()).unwrap();
 
         assert_eq!(root, new);
-        assert_eq!(fs::read_to_string(new.join("sample-Article/main.tex")).unwrap(), "hello");
+        assert_eq!(
+            fs::read_to_string(new.join("sample-Article/main.tex")).unwrap(),
+            "hello"
+        );
         assert!(!old.exists());
         assert_eq!(load_preference().unwrap(), new);
         assert!(config.join("org.fastex.desktop/preferences.json").exists());

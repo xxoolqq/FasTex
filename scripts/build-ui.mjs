@@ -141,6 +141,39 @@ async function main() {
     await fs.writeFile(mainTs, text);
   }
 
+  // The language service follows the project and the file the editor shows.
+  if (!text.includes("attachLsp")) {
+    const anchor = 'import { Editor } from "./editor.ts";';
+    if (!text.includes(anchor)) {
+      throw new Error("main.ts: editor import not found for the language service");
+    }
+    text = text.replace(anchor, `${anchor}\nimport { attachLsp } from "./lsp.ts";`);
+  }
+  if (!text.includes("attachLsp(editor)")) {
+    const anchor = `    dblclick: (file, pos) => void session?.toPage(file, pos),\n  });`;
+    if (!text.includes(anchor)) {
+      throw new Error("main.ts: editor block not found for the language service");
+    }
+    text = text.replace(anchor, `${anchor}\n\n  const lsp = attachLsp(editor);`);
+  }
+  if (!text.includes("lsp.file(file);")) {
+    const anchor = "    showTree();\n    return true;";
+    if (!text.includes(anchor)) {
+      throw new Error("main.ts: openFile tail not found for the language service");
+    }
+    text = text.replace(anchor, `    lsp.file(file);\n${anchor}`);
+  }
+  if (!text.includes("lsp.project(p.id);")) {
+    const anchor = `    // writes files opened from disk as they are, which is harmless)
+    await saveProject(p).catch(() => undefined);
+    await listProjects();`;
+    if (!text.includes(anchor)) {
+      throw new Error("main.ts: openProject tail not found for the language service");
+    }
+    text = text.replace(anchor, `${anchor}\n    lsp.project(p.id);`);
+  }
+  await fs.writeFile(mainTs, text);
+
   const editorTs = path.join(FRONTENDS, "apps/web/src/editor.ts");
   let editorText = await fs.readFile(editorTs, "utf8");
   if (!editorText.includes("insert(text: string")) {
@@ -152,6 +185,33 @@ async function main() {
     editorText = editorText.replace(anchor, `${insert}\n\n${anchor}`);
     await fs.writeFile(editorTs, editorText);
   }
+
+  // The desktop language service (texlab). Its CodeMirror extensions live
+  // in `desktop/lsp.ts`; the editor only gains a compartment + `setLsp`.
+  await fs.copyFile(
+    path.join(project, "desktop/lsp.ts"),
+    path.join(FRONTENDS, "apps/web/src/lsp.ts"),
+  );
+  if (!(await exists(path.join(FRONTENDS, "node_modules/@codemirror/lsp-client/package.json")))) {
+    console.log("frontends: install @codemirror/lsp-client");
+    run(npm, ["install", "--no-save", "--no-package-lock", "@codemirror/lsp-client@6.3.1"]);
+  }
+  if (!editorText.includes("setLsp(")) {
+    const anchor = "  /** `file` shown with `text` (no edit told). */";
+    if (!editorText.includes(anchor)) {
+      throw new Error("editor.ts: show() anchor not found for editor.setLsp");
+    }
+    const patch = (await fs.readFile(path.join(project, "desktop/editor-lsp.txt"), "utf8")).trimEnd();
+    editorText = editorText.replace(anchor, `${patch}\n\n${anchor}`);
+  }
+  if (!editorText.includes("this.lsp.of(")) {
+    const anchor = '      this.look.of(looks[this.isDark ? "dark" : "light"]),';
+    if (!editorText.includes(anchor)) {
+      throw new Error("editor.ts: look compartment not found for editor.lsp");
+    }
+    editorText = editorText.replace(anchor, `${anchor}\n      this.lsp.of(this.lspExt ?? []),`);
+  }
+  await fs.writeFile(editorTs, editorText);
 
   const build = path.join(FRONTENDS, "apps/web/build");
   await fs.mkdir(build, { recursive: true });

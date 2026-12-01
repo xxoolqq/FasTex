@@ -15,6 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 use tiny_http::{Header, Method, Response, Server, StatusCode};
 
+use crate::lsp::Lsp;
 use crate::store::{ClearBody, DiskStore, WriteBody};
 
 #[derive(Deserialize)]
@@ -29,7 +30,7 @@ pub static WEB: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../web");
 
 const PORTS: std::ops::RangeInclusive<u16> = 17817..=17827;
 
-pub fn start(store: Arc<DiskStore>) -> io::Result<u16> {
+pub fn start(store: Arc<DiskStore>, lsp: Arc<Lsp>) -> io::Result<u16> {
     let mut bound = None;
     for port in PORTS {
         match TcpListener::bind(("127.0.0.1", port)) {
@@ -49,15 +50,14 @@ pub fn start(store: Arc<DiskStore>) -> io::Result<u16> {
     })?;
 
     // tiny_http wants its own error type; the listener is already bound.
-    let server = Server::from_listener(listener, None).map_err(|e| {
-        io::Error::other(format!("the PhiTeX viewer server: {e}"))
-    })?;
+    let server = Server::from_listener(listener, None)
+        .map_err(|e| io::Error::other(format!("the PhiTeX viewer server: {e}")))?;
 
     std::thread::Builder::new()
         .name("phitex-viewer".into())
         .spawn(move || {
             for request in server.incoming_requests() {
-                let _ = respond(request, &store);
+                let _ = respond(request, &store, &lsp);
             }
         })?;
 
@@ -87,11 +87,7 @@ fn mime_for(path: &str) -> &'static str {
     }
 }
 
-fn add_headers<T: io::Read>(
-    response: &mut Response<T>,
-    path: &str,
-    mime: &'static str,
-) {
+fn add_headers<T: io::Read>(response: &mut Response<T>, path: &str, mime: &'static str) {
     response.add_header(header("Cross-Origin-Opener-Policy", "same-origin"));
     response.add_header(header("Cross-Origin-Embedder-Policy", "credentialless"));
     response.add_header(header("X-Content-Type-Options", "nosniff"));
@@ -116,7 +112,7 @@ fn json_response(status: u16, value: &serde_json::Value) -> Response<std::io::Cu
     response
 }
 
-fn respond(request: tiny_http::Request, store: &Arc<DiskStore>) -> io::Result<()> {
+fn respond(request: tiny_http::Request, store: &Arc<DiskStore>, lsp: &Arc<Lsp>) -> io::Result<()> {
     let raw = request.url().to_owned();
     let path = raw.split('?').next().unwrap_or("/");
     let path = path.trim_start_matches('/');
@@ -125,6 +121,9 @@ fn respond(request: tiny_http::Request, store: &Arc<DiskStore>) -> io::Result<()
 
     if path == "api/desktop/save-as-tex" {
         return save_as_tex(request);
+    }
+    if path == "api/desktop/lsp" {
+        return lsp_info(request, lsp, &raw);
     }
     if path == "api/store" || path.starts_with("api/store/") {
         return api(request, store, path);
@@ -155,9 +154,10 @@ fn api(mut request: tiny_http::Request, store: &Arc<DiskStore>, path: &str) -> i
             let value = serde_json::json!({ "root": store.root().display().to_string() });
             request.respond(json_response(200, &value))
         }
-        (&Method::Get, "") => {
-            request.respond(json_response(404, &serde_json::json!({"error": "store name missing"})))
-        }
+        (&Method::Get, "") => request.respond(json_response(
+            404,
+            &serde_json::json!({"error": "store name missing"}),
+        )),
         (&Method::Get, _) => {
             let (name, key) = match rest.split_once('/') {
                 Some((name, key)) => (name, Some(percent_decode(key))),
@@ -166,13 +166,25 @@ fn api(mut request: tiny_http::Request, store: &Arc<DiskStore>, path: &str) -> i
             match key {
                 Some(key) => match store.get(name, &key) {
                     Ok(Some(value)) => request.respond(json_response(200, &value)),
-                    Ok(None) => request.respond(json_response(404, &serde_json::json!({"error": "not found"}))),
-                    Err(e) => request.respond(json_response(500, &serde_json::json!({"error": e.to_string()}))),
+                    Ok(None) => request.respond(json_response(
+                        404,
+                        &serde_json::json!({"error": "not found"}),
+                    )),
+                    Err(e) => request.respond(json_response(
+                        500,
+                        &serde_json::json!({"error": e.to_string()}),
+                    )),
                 },
                 None => match store.all(name) {
                     Ok(Some(value)) => request.respond(json_response(200, &value)),
-                    Ok(None) => request.respond(json_response(404, &serde_json::json!({"error": "not a disk store"}))),
-                    Err(e) => request.respond(json_response(500, &serde_json::json!({"error": e.to_string()}))),
+                    Ok(None) => request.respond(json_response(
+                        404,
+                        &serde_json::json!({"error": "not a disk store"}),
+                    )),
+                    Err(e) => request.respond(json_response(
+                        500,
+                        &serde_json::json!({"error": e.to_string()}),
+                    )),
                 },
             }
         }
@@ -180,36 +192,63 @@ fn api(mut request: tiny_http::Request, store: &Arc<DiskStore>, path: &str) -> i
             let body = read_body(&mut request)?;
             let parsed: ClearBody = match serde_json::from_str(&body) {
                 Ok(v) => v,
-                Err(e) => return request.respond(json_response(400, &serde_json::json!({"error": e.to_string()}))),
+                Err(e) => {
+                    return request.respond(json_response(
+                        400,
+                        &serde_json::json!({"error": e.to_string()}),
+                    ))
+                }
             };
             match store.clear(&parsed.stores) {
                 Ok(()) => request.respond(json_response(200, &serde_json::json!({"ok": true}))),
-                Err(e) => request.respond(json_response(500, &serde_json::json!({"error": e.to_string()}))),
+                Err(e) => request.respond(json_response(
+                    500,
+                    &serde_json::json!({"error": e.to_string()}),
+                )),
             }
         }
         (&Method::Post, "") => {
             let body = read_body(&mut request)?;
             let parsed: WriteBody = match serde_json::from_str(&body) {
                 Ok(v) => v,
-                Err(e) => return request.respond(json_response(400, &serde_json::json!({"error": e.to_string()}))),
+                Err(e) => {
+                    return request.respond(json_response(
+                        400,
+                        &serde_json::json!({"error": e.to_string()}),
+                    ))
+                }
             };
             match store.write(&parsed.ops) {
                 Ok(()) => request.respond(json_response(200, &serde_json::json!({"ok": true}))),
-                Err(e) => request.respond(json_response(500, &serde_json::json!({"error": e.to_string()}))),
+                Err(e) => request.respond(json_response(
+                    500,
+                    &serde_json::json!({"error": e.to_string()}),
+                )),
             }
         }
-        _ => request.respond(json_response(405, &serde_json::json!({"error": "method not allowed"}))),
+        _ => request.respond(json_response(
+            405,
+            &serde_json::json!({"error": "method not allowed"}),
+        )),
     }
 }
 
 fn save_as_tex(mut request: tiny_http::Request) -> io::Result<()> {
     if request.method() != &Method::Post {
-        return request.respond(json_response(405, &serde_json::json!({"error": "POST only"})));
+        return request.respond(json_response(
+            405,
+            &serde_json::json!({"error": "POST only"}),
+        ));
     }
     let body = read_body(&mut request)?;
     let parsed: SaveTex = match serde_json::from_str(&body) {
         Ok(v) => v,
-        Err(e) => return request.respond(json_response(400, &serde_json::json!({"error": e.to_string()}))),
+        Err(e) => {
+            return request.respond(json_response(
+                400,
+                &serde_json::json!({"error": e.to_string()}),
+            ))
+        }
     };
     let name = Path::new(&parsed.name)
         .file_name()
@@ -235,8 +274,24 @@ fn save_as_tex(mut request: tiny_http::Request) -> io::Result<()> {
             200,
             &serde_json::json!({"ok": true, "path": path.display().to_string()}),
         )),
-        Err(e) => request.respond(json_response(500, &serde_json::json!({"error": e.to_string()}))),
+        Err(e) => request.respond(json_response(
+            500,
+            &serde_json::json!({"error": e.to_string()}),
+        )),
     }
+}
+
+fn lsp_info(request: tiny_http::Request, lsp: &Arc<Lsp>, raw: &str) -> io::Result<()> {
+    let query = raw.split_once('?').map(|(_, query)| query).unwrap_or("");
+    let project = query_param(query, "project");
+    request.respond(json_response(200, &lsp.info(project.as_deref())))
+}
+
+fn query_param(query: &str, key: &str) -> Option<String> {
+    query.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        (k == key).then(|| percent_decode(v))
+    })
 }
 
 fn read_body(request: &mut tiny_http::Request) -> io::Result<String> {

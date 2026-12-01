@@ -83,8 +83,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: npm install
         run: npm install
+      - name: cache texlab
+        uses: actions/cache@v4
+        with:
+          path: .cache/texlab
+          key: texlab-5.26.0-cb028d44c3d2b85d
+      - name: fetch texlab
+        run: npm run fetch:texlab
       - name: tauri build
         run: npm run build
+      - name: portable zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item src-tauri/target/release/FasTex.exe dist/FasTex.exe -Force
+          Copy-Item src-tauri/target/release/texlab.exe dist/texlab.exe -Force
+          Copy-Item src-tauri/target/release/resources dist/resources -Recurse -Force
+          Compress-Archive -Path dist/FasTex.exe, dist/texlab.exe, dist/resources -DestinationPath dist/FasTex-portable.zip -Force
       - name: upload exe
         uses: actions/upload-artifact@v4
         with:
@@ -92,4 +107,5 @@ jobs:
           path: |
             src-tauri/target/release/FasTex.exe
             src-tauri/target/release/bundle/nsis/*.exe
+            dist/FasTex-portable.zip
           if-no-files-found: error

@@ -1,0 +1,9 @@
+  /** (Desktop) The language-service extensions for the file on screen. */
+  private lsp = new Compartment();
+  private lspExt: Extension | null = null;
+
+  /** (Desktop) Attach the language-service extensions; `null` detaches. */
+  setLsp(ext: Extension | null): void {
+    this.lspExt = ext;
+    this.view.dispatch({ effects: this.lsp.reconfigure(ext ?? []) });
+  }

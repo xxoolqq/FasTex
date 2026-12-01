@@ -7,8 +7,9 @@
 - 从旧版升级：若 `Documents\FasTex` 不存在而 `Documents\PhiTeX` 存在，首次启动会自动改名迁移，旧偏好也会继续读取；
 - 本地静态服务器：给页面加 `COOP`/`COEP`，让 WASM 线程（`SharedArrayBuffer`）能跑；
 - 固定 origin：`http://127.0.0.1:17817`，保证 IndexedDB 的宏包缓存不因端口变化而“消失”；
-- 资源嵌入 exe：`include_dir!` 把 `web/` 编进二进制，单文件即可运行（仍需系统 WebView2）；
-- 打包：Tauri 2 → NSIS 安装器 + 可执行文件。
+- 资源嵌入 exe：`include_dir!` 把 `web/` 编进二进制（仍需系统 WebView2）；
+- LaTeX 语言服务：内置 **texlab 5.26.0** sidecar，提供诊断、补全、悬停、跳转；不需要安装 TeX；
+- 打包：Tauri 2 → NSIS 安装器 + 可执行文件 + 便携 ZIP。
 
 ## 目录
 
@@ -17,16 +18,21 @@ src-tauri/              Tauri 2 Rust 外壳
   src/main.rs           创建窗口、加载本地 viewer、外部链接/下载处理
   src/server.rs         静态文件服务器 + COOP/COEP + /api/store
   src/store.rs          项目/版本 → Documents\FasTex 的磁盘存储
+  src/lsp.rs            texlab 子进程、LSP 帧解析、WebSocket 桥
+  resources/            texlab 的 GPL / 第三方声明
   tauri.conf.json       窗口、图标、NSIS、WebView2 bootstrapper
 desktop/web-platform.ts 桌面版平台适配：项目走磁盘，缓存仍走 IndexedDB
+desktop/lsp.ts          CodeMirror 6 的 texlab 客户端（诊断/补全/F12）
 desktop/fastex-logo.png FasTex 页面 logo；desktop/fastex-icon.png 为应用图标母图
 ui/                     占位前端（实际页面来自 web/）
 web/                    组装好的 demo 构建（生成，不提交）
 upstream/               PhiTeX / PhiTeX-frontends 源码快照（生成，不提交）
-.cache/                 VSIX 下载/解压缓存（生成，不提交）
+.cache/                 VSIX / texlab 下载缓存（生成，不提交）
 scripts/assemble-vsix.mjs  快速组装：VSIX 引擎 + demo UI，并重建桌面 UI
-scripts/build-ui.mjs       把 desktop/web-platform.ts 打进 web/dist/web.js，并写入 FasTex 品牌
+scripts/build-ui.mjs       把 desktop 的适配层打进 web/dist/web.js，并写入 FasTex 品牌
 scripts/brand-web.mjs      替换页面标题、logo、favorite 与“Runs on your desktop”副标题
+scripts/fetch-texlab.mjs   下载/校验 texlab 5.26.0 到 src-tauri/binaries
+scripts/verify-texlab.mjs  直接用 LSP 验证 texlab 的诊断/补全/定义
 scripts/mirror-demo.mjs    从 demo.phitex.org 镜像完整构建（慢，但最贴近线上）
 scripts/sync-upstream.ps1  下载两个上游仓库的快照
 scripts/build-web-wsl.sh   在 WSL/Linux 从源码构建 build/web
@@ -52,8 +58,12 @@ npm run assemble
 # 2c) 如果 2b 没自动做：把桌面平台层打进 UI bundle
 # npm run build:ui
 
-# 3) 构建
+# 3) 构建（prebuild 会自动下载/校验 texlab 到 src-tauri/binaries）
 npm run build
+
+# 只下载/更新 texlab（已存在时是 no-op）
+# npm run fetch:texlab
+# 离线/镜像：$env:FASTEX_TEXLAB="C:\path\to\texlab.exe"; npm run fetch:texlab
 
 # 改了 desktop/fastex-icon.png 时，重新生成 src-tauri/icons
 # npx tauri icon desktop/fastex-icon.png
@@ -61,11 +71,13 @@ npm run build
 
 产物：
 
-- `src-tauri/target/release/FasTex.exe`（约 108 MB，`web/` 已嵌入，可单独拷走运行）
-- `src-tauri/target/release/bundle/nsis/FasTex_0.1.0_x64-setup.exe`（约 46 MB）
+- `src-tauri/target/release/FasTex.exe`（约 108 MB，`web/` 已嵌入）
+- `src-tauri/target/release/texlab.exe`（约 15 MB，语言服务；必须与 FasTex.exe 同目录）
+- `src-tauri/target/release/bundle/nsis/FasTex_0.2.0_x64-setup.exe`（约 54 MB，包含 texlab 和声明）
 - 本次已复制到 `dist/`：
-  - `dist/FasTex.exe`（绿色版）
-  - `dist/FasTex_0.1.0_x64-setup.exe`（安装后程序名为 `FasTex.exe`）
+  - `dist/FasTex.exe` + `dist/texlab.exe`（目录中可直接运行）
+  - `dist/FasTex-portable.zip`（推荐的分发方式）
+  - `dist/FasTex_0.2.0_x64-setup.exe`
   - `dist/SHA256SUMS.txt`
 
 > `web/` 被 `.gitignore` 忽略。CI 会从源码构建它，所以仓库本身不需要提交这 100 MB。
@@ -102,6 +114,7 @@ Tauri 原生菜单（Windows 窗口标题栏下方）：
 | | 退出 | 关闭应用 |
 | **工具** | 打开项目文件夹 | 在资源管理器中打开项目根目录 |
 | | 重新加载界面 | 刷新 WebView |
+| | LaTeX 智能提示（texlab） | 开关语言服务；设置保存在偏好里 |
 | | 清除宏包缓存… | 清空 IndexedDB 的 Shelf/core 缓存 |
 | **公式** | 插入行内公式 / 行间公式 / equation 环境 / 分式 / 根式 | 在 CodeMirror 光标处插入对应 LaTeX |
 | **帮助** | 偏好设置… | 选择“新建文档的默认保存地址”，现有项目会一起移动过去 |
@@ -110,6 +123,37 @@ Tauri 原生菜单（Windows 窗口标题栏下方）：
 - 菜单是 Rust 侧的 `tauri::menu` 原生菜单；
 - 页面侧通过 `window.phitexDesktop` 暴露 `newProject` / `save` / `openProject` / `insert` / `clearCache`；
 - `scripts/build-ui.mjs` 会把 `desktop/main-bridge.txt` 和 `desktop/editor-insert.txt` 插入上游源码，所以 `npm run sync` 后重新构建不会丢菜单桥。
+
+## LaTeX 语言服务（texlab）
+
+- 内置 **texlab 5.26.0**，以 sidecar 方式运行，每个项目一个进程；
+- 能力：语法/引用诊断、命令/环境/宏包补全、`\ref`/`\cite` 补全、悬停、同文件跳转；
+- **不需要安装 TeX 发行版**：编译和 PDF 预览仍然由 PhiTeX 的 WASM 引擎完成；
+- texlab 的 `latexmk` 构建、chktex、正向/反向搜索默认关闭（这些才需要本机 TeX）；
+- 悬停文档依赖命令/宏包资料；没有 TeX 时可能为空，属于预期情况；
+- 跨文件跳转/重命名尚未接入（下一步）；
+- 可在 **工具 → LaTeX 智能提示（texlab）** 开关；偏好保存在
+  `%APPDATA%\org.fastex.desktop\preferences.json`；
+- 日志：`%LOCALAPPDATA%\org.fastex.desktop\logs\texlab.log`。
+
+实现方式：
+
+```text
+页面 CodeMirror 6 + @codemirror/lsp-client
+        │  ws://127.0.0.1:<随机端口>/lsp?token=…
+Rust src/lsp.rs（token/Origin 校验、LSP 帧解析、进程管理）
+        │  stdio
+texlab.exe（与 FasTex.exe 同目录）
+```
+
+- texlab 以 GPL-3.0 分发；FasTex 是 AGPL-3.0，二者兼容。安装包内附
+  `resources/GPL-3.0.txt`、`resources/THIRD_PARTY_NOTICES.md`，源码地址见声明；
+- 验证语言服务本身（不启动窗口）：
+
+```powershell
+npm run verify:texlab
+```
+
 
 ## 项目在磁盘上
 
