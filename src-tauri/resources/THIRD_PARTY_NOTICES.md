@@ -26,6 +26,16 @@ that URL.
 - License: MIT (see `MIT-lsp-client.txt`)
 - Copyright (C) 2025 Marijn Haverbeke
 
+## MathLive 0.111.1
+
+- Project: <https://github.com/arnog/mathlive>
+- License: MIT (see `MIT-mathlive.txt`)
+- Copyright (c) 2017 - present Arno Gourdol
+- Bundled as `web/vendor/mathlive/` (the minified ESM bundle, its KaTeX
+  fonts, keypress sounds and license) from the npm package `mathlive`.
+
+MathLive provides the formula editor tab. It is not modified by FasTex.
+
 ## PhiTeX / PhiTeX-frontends
 
 The FasTex web build contains the PhiTeX engine and frontend, licensed under

@@ -54,11 +54,16 @@ fn main() {
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(900.0, 600.0)
                 .on_navigation(|url| {
-                    let local = url.host_str() == Some("127.0.0.1") || url.scheme() == "tauri";
-                    if !local {
+                    // Only hand external http(s) links to the system browser.
+                    // about:blank (WebView2's initial page), tauri:, and the
+                    // local viewer must be allowed or the window stays blank.
+                    if matches!(url.scheme(), "http" | "https")
+                        && !matches!(url.host_str(), Some("127.0.0.1") | Some("localhost"))
+                    {
                         let _ = open::that(url.as_str());
+                        return false;
                     }
-                    local
+                    true
                 })
                 .on_download(|_webview, event| {
                     // The demo exports ZIP/PDF through a blob URL with
@@ -107,12 +112,18 @@ fn open_store() -> io::Result<Arc<DiskStore>> {
 fn build_menu(app: &AppHandle, lsp_enabled: bool) -> tauri::Result<tauri::menu::Menu<Wry>> {
     let file = SubmenuBuilder::new(app, "文件")
         .text("file.new", "新建")
-        .text("file.open", "打开…")
+        .text("file.open", "打开项目文件夹…")
+        .text("file.open_tex", "打开 .tex 文件…")
         .separator()
         .text("file.save", "保存")
         .text("file.save_as", "另存为…")
         .separator()
         .text("file.exit", "退出")
+        .build()?;
+
+    let insert = SubmenuBuilder::new(app, "插入")
+        .text("insert.table", "表格")
+        .text("insert.image", "图像")
         .build()?;
 
     let lsp_item = CheckMenuItem::with_id(
@@ -141,6 +152,10 @@ fn build_menu(app: &AppHandle, lsp_enabled: bool) -> tauri::Result<tauri::menu::
         .text("formula.sqrt", "插入根式 \\sqrt{}")
         .build()?;
 
+    let mathlive = SubmenuBuilder::new(app, "MathLive")
+        .text("mathlive.open", "打开公式编辑器")
+        .build()?;
+
     let help = SubmenuBuilder::new(app, "帮助")
         .text("help.preferences", "偏好设置…")
         .separator()
@@ -151,7 +166,7 @@ fn build_menu(app: &AppHandle, lsp_enabled: bool) -> tauri::Result<tauri::menu::
         .build()?;
 
     MenuBuilder::new(app)
-        .items(&[&file, &tools, &formula, &help])
+        .items(&[&file, &insert, &tools, &formula, &mathlive, &help])
         .build()
 }
 
@@ -159,9 +174,19 @@ fn handle_menu(app: &AppHandle, store: &Arc<DiskStore>, lsp: &Arc<Lsp>, id: &str
     match id {
         "file.new" => eval(app, "window.phitexDesktop?.newProject()"),
         "file.open" => open_folder(app, store),
+        "file.open_tex" => open_tex(app, store),
         "file.save" => eval(app, "window.phitexDesktop?.save()"),
         "file.save_as" => eval(app, "window.phitexDesktop?.saveAsTex()"),
         "file.exit" => app.exit(0),
+
+        "insert.table" => {
+            // The generator builds the LaTeX in the browser; its output is
+            // pasted back into the editor.
+            if let Err(e) = open::that("https://www.tablesgenerator.com/") {
+                toast(app, &format!("Cannot open the browser: {e}"), true);
+            }
+        }
+        "insert.image" => insert_snippet(app, "\\includegraphics[width=0.8\\linewidth]{}", 1),
 
         "tools.folder" => {
             if let Err(e) = open::that(store.root()) {
@@ -172,11 +197,13 @@ fn handle_menu(app: &AppHandle, store: &Arc<DiskStore>, lsp: &Arc<Lsp>, id: &str
         "tools.lsp" => toggle_lsp(app, store, lsp),
         "tools.clear_cache" => eval(app, "window.phitexDesktop?.clearCache()"),
 
-        "formula.inline" => formula(app, "$ $", 1),
-        "formula.display" => formula(app, "\n\\[\n  \n\\]\n", 4),
-        "formula.equation" => formula(app, "\n\\begin{equation}\n  \n\\end{equation}\n", 16),
-        "formula.frac" => formula(app, "\\frac{}{}", 3),
-        "formula.sqrt" => formula(app, "\\sqrt{}", 1),
+        "formula.inline" => insert_snippet(app, "$ $", 1),
+        "formula.display" => insert_snippet(app, "\n\\[\n  \n\\]\n", 4),
+        "formula.equation" => insert_snippet(app, "\n\\begin{equation}\n  \n\\end{equation}\n", 16),
+        "formula.frac" => insert_snippet(app, "\\frac{}{}", 3),
+        "formula.sqrt" => insert_snippet(app, "\\sqrt{}", 1),
+
+        "mathlive.open" => eval(app, "window.fastexTabs?.show('mathlive')"),
 
         "help.preferences" => preferences(app, store),
 
@@ -257,7 +284,7 @@ fn toast(app: &AppHandle, message: &str, error: bool) {
     eval(app, &js);
 }
 
-fn formula(app: &AppHandle, text: &str, back: usize) {
+fn insert_snippet(app: &AppHandle, text: &str, back: usize) {
     let js = format!(
         "window.phitexDesktop?.insert({}, {})",
         js_string(text),
@@ -280,6 +307,46 @@ fn open_folder(app: &AppHandle, store: &Arc<DiskStore>) {
         }
         Err(e) => toast(app, &format!("Could not open {}: {e}", dir.display()), true),
     }
+}
+
+fn open_tex(app: &AppHandle, store: &Arc<DiskStore>) {
+    let Some(path) = rfd::FileDialog::new()
+        .set_title("Open a LaTeX (.tex) file")
+        .add_filter("LaTeX", &["tex"])
+        .pick_file()
+    else {
+        return;
+    };
+    match import_tex(store, &path) {
+        Ok(id) => {
+            let js = format!("window.phitexDesktop?.openProject({})", js_string(&id));
+            eval(app, &js);
+        }
+        Err(e) => toast(app, &format!("Could not open {}: {e}", path.display()), true),
+    }
+}
+
+fn import_tex(store: &DiskStore, path: &Path) -> io::Result<String> {
+    let text = fs::read_to_string(path)?;
+    let name = path
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "main.tex".to_owned());
+    let project_name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Opened TeX file".to_owned());
+    let mut files = BTreeMap::new();
+    files.insert(name.clone(), text);
+    let binaries = BTreeMap::new();
+    let mut id = format!("tex-{}", now_ms());
+    while store.project_path(&id).is_ok_and(|p| p.exists()) {
+        id.push('-');
+    }
+    store.create_project(&id, &project_name, &name, files, binaries, "auto")?;
+    Ok(id)
 }
 
 fn preferences(app: &AppHandle, store: &Arc<DiskStore>) {

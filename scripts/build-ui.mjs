@@ -251,6 +251,11 @@ async function main() {
 
   // FasTex masthead/name on the page. Kept in the build, not in upstream.
   execFileSync(process.execPath, [
+    path.join(project, "scripts/vendor-mathlive.mjs"),
+    "--web",
+    WEB,
+  ], { stdio: "inherit" });
+  execFileSync(process.execPath, [
     path.join(project, "scripts/brand-web.mjs"),
     "--web",
     WEB,

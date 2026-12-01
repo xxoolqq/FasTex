@@ -380,6 +380,10 @@ fn find_texlab() -> Option<PathBuf> {
     }
     if let Ok(exe) = env::current_exe() {
         if let Some(dir) = exe.parent() {
+            // Release layout: bundled under bin/ next to the exe.
+            candidates.push(dir.join("bin").join("texlab.exe"));
+            candidates.push(dir.join("bin").join("texlab-x86_64-pc-windows-msvc.exe"));
+            // Legacy/portable layout: texlab beside the exe (still accepted).
             candidates.push(dir.join("texlab.exe"));
             candidates.push(dir.join("texlab-x86_64-pc-windows-msvc.exe"));
         }

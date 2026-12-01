@@ -1,0 +1,25 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "运行 FasTex（Tauri Dev）",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "name": "附加到 FasTex（WebView2 断点调试）",
+      "type": "chrome",
+      "request": "attach",
+      "port": 9334,
+      "url": "http://127.0.0.1:17817/*",
+      "webRoot": "${workspaceFolder}/web",
+      "sourceMaps": true
+    }
+  ]
+}

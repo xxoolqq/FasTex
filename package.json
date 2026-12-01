@@ -7,9 +7,10 @@
     "tauri": "tauri",
     "predev": "node scripts/fetch-texlab.mjs",
     "dev": "tauri dev",
-    "prebuild": "node scripts/fetch-texlab.mjs",
+    "prebuild": "node scripts/fetch-texlab.mjs && node scripts/vendor-mathlive.mjs",
     "build": "tauri build",
     "fetch:texlab": "node scripts/fetch-texlab.mjs",
+    "vendor:mathlive": "node scripts/vendor-mathlive.mjs",
     "assemble": "node scripts/assemble-vsix.mjs",
     "build:ui": "node scripts/build-ui.mjs",
     "mirror": "node scripts/mirror-demo.mjs",
@@ -19,5 +20,8 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0"
+  },
+  "dependencies": {
+    "mathlive": "^0.111.1"
   }
 }

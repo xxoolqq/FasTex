@@ -106,9 +106,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item src-tauri/target/release/FasTex.exe dist/FasTex.exe -Force
-          Copy-Item src-tauri/target/release/texlab.exe dist/texlab.exe -Force
+          Copy-Item src-tauri/target/release/bin dist/bin -Recurse -Force
           Copy-Item src-tauri/target/release/resources dist/resources -Recurse -Force
-          Compress-Archive -Path dist/FasTex.exe, dist/texlab.exe, dist/resources -DestinationPath dist/FasTex-portable.zip -Force
+          Compress-Archive -Path dist/FasTex.exe, dist/bin, dist/resources -DestinationPath dist/FasTex-portable.zip -Force
       - name: upload exe
         uses: actions/upload-artifact@v4
         with:

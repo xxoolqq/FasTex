@@ -17,12 +17,13 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
-    "externalBin": ["binaries/texlab"],
-    "resources": [
-      "resources/THIRD_PARTY_NOTICES.md",
-      "resources/GPL-3.0.txt",
-      "resources/MIT-lsp-client.txt"
-    ],
+    "resources": {
+      "binaries/texlab-x86_64-pc-windows-msvc.exe": "bin/texlab.exe",
+      "resources/THIRD_PARTY_NOTICES.md": "resources/THIRD_PARTY_NOTICES.md",
+      "resources/GPL-3.0.txt": "resources/GPL-3.0.txt",
+      "resources/MIT-lsp-client.txt": "resources/MIT-lsp-client.txt",
+      "resources/MIT-mathlive.txt": "resources/MIT-mathlive.txt"
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

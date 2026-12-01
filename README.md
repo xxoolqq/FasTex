@@ -72,10 +72,10 @@ npm run build
 产物：
 
 - `src-tauri/target/release/FasTex.exe`（约 108 MB，`web/` 已嵌入）
-- `src-tauri/target/release/texlab.exe`（约 15 MB，语言服务；必须与 FasTex.exe 同目录）
+- `src-tauri/target/release/bin/texlab.exe`（约 15 MB，语言服务；位于与 FasTex.exe 同级的 `bin/` 子目录）
 - `src-tauri/target/release/bundle/nsis/FasTex_0.2.1_x64-setup.exe`（约 54 MB，包含 texlab 和声明）
 - 本次已复制到 `dist/`：
-  - `dist/FasTex.exe` + `dist/texlab.exe`（目录中可直接运行）
+  - `dist/FasTex.exe` + `dist/bin/texlab.exe`（目录中可直接运行）
   - `dist/FasTex-portable.zip`（推荐的分发方式）
   - `dist/FasTex_0.2.1_x64-setup.exe`
   - `dist/SHA256SUMS.txt`
@@ -108,15 +108,19 @@ Tauri 原生菜单（Windows 窗口标题栏下方）：
 | 菜单 | 项目 | 功能 |
 |---|---|---|
 | **文件** | 新建 | 新建一个空白 `main.tex` 项目 |
-| | 打开… | 选择一个 LaTeX 项目文件夹，导入到 `Documents\FasTex\projects` 并打开 |
+| | 打开项目文件夹… | 选择一个 LaTeX 项目文件夹，导入到 `Documents\FasTex\projects` 并打开 |
+| | 打开 .tex 文件… | 选择一个 `.tex` 文件，复制成新项目并打开 |
 | | 保存 | 立即把当前项目保存到磁盘 |
 | | 另存为… | 把当前编辑器里的 `.tex` 保存为选择的 `.tex` 文件（原项目不变） |
 | | 退出 | 关闭应用 |
+| **插入** | 表格 | 用默认浏览器打开 <https://www.tablesgenerator.com/>，生成后粘贴回来 |
+| | 图像 | 在光标处插入 `\includegraphics[width=0.8\linewidth]{}` |
 | **工具** | 打开项目文件夹 | 在资源管理器中打开项目根目录 |
 | | 重新加载界面 | 刷新 WebView |
 | | LaTeX 智能提示（texlab） | 开关语言服务；设置保存在偏好里 |
 | | 清除宏包缓存… | 清空 IndexedDB 的 Shelf/core 缓存 |
 | **公式** | 插入行内公式 / 行间公式 / equation 环境 / 分式 / 根式 | 在 CodeMirror 光标处插入对应 LaTeX |
+| **MathLive** | 打开公式编辑器 | 切到 MathLive 标签页（见下） |
 | **帮助** | 偏好设置… | 选择“新建文档的默认保存地址”，现有项目会一起移动过去 |
 | | 关于 FasTex / demo.phitex.org / 文档 | 打开信息或网页 |
 
@@ -124,9 +128,20 @@ Tauri 原生菜单（Windows 窗口标题栏下方）：
 - 页面侧通过 `window.phitexDesktop` 暴露 `newProject` / `save` / `openProject` / `insert` / `clearCache`；
 - `scripts/build-ui.mjs` 会把 `desktop/main-bridge.txt` 和 `desktop/editor-insert.txt` 插入上游源码，所以 `npm run sync` 后重新构建不会丢菜单桥。
 
+## 标签页与 MathLive 公式编辑器
+
+窗口顶部有两个标签：**编辑器**（默认）和 **MathLive 公式**。菜单 `MathLive → 打开公式编辑器` 会切到后者。
+
+- MathLive（<https://github.com/arnog/mathlive>，MIT）离线内置在 `web/vendor/mathlive/`，断网可用；
+- 编辑器里输入公式时，下方实时显示对应的 LaTeX；
+- 「插入到光标处」（或 `Ctrl+Enter`）把 LaTeX 插到 CodeMirror 上次的光标位置，并自动切回编辑器看排版结果；
+- 「复制 LaTeX」把公式复制到剪贴板。
+
+实现位置：`scripts/vendor-mathlive.mjs` 负责拷贝资源，`desktop/mathlive-tab.js` 是标签与公式编辑器逻辑（`scripts/brand-web.mjs` 会把它和标签栏样式注入 `web/index.html`）。
+
 ## LaTeX 语言服务（texlab）
 
-- 内置 **texlab 5.26.0**，以 sidecar 方式运行，每个项目一个进程；
+- 内置 **texlab 5.26.0**，打包为 `bin/texlab.exe`（与 FasTex.exe 同级的子目录），以 sidecar 方式运行，每个项目一个进程；
 - 能力：语法/引用诊断、命令/环境/宏包补全、`\ref`/`\cite` 补全、悬停、同文件跳转；
 - **不需要安装 TeX 发行版**：编译和 PDF 预览仍然由 PhiTeX 的 WASM 引擎完成；
 - texlab 的 `latexmk` 构建、chktex、正向/反向搜索默认关闭（这些才需要本机 TeX）；
@@ -143,7 +158,7 @@ Tauri 原生菜单（Windows 窗口标题栏下方）：
         │  ws://127.0.0.1:<随机端口>/lsp?token=…
 Rust src/lsp.rs（token/Origin 校验、LSP 帧解析、进程管理）
         │  stdio
-texlab.exe（与 FasTex.exe 同目录）
+bin/texlab.exe（与 FasTex.exe 同级的 bin/ 子目录；旧版同目录布局仍兼容）
 ```
 
 - texlab 以 GPL-3.0 分发；FasTex 是 AGPL-3.0，二者兼容。安装包内附
