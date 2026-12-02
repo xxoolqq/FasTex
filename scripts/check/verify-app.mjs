@@ -194,15 +194,43 @@ check(
   tableMenus?.audit,
 );
 
-// The designer tab, the reference page, and back to the editor.
+// The designer tab: a 3×3 grid at its default size, the options panel and the
+// guide. The table is rebuilt through File / New table first, so a rerun does
+// not depend on what an earlier run (or a manual session) left behind.
 const designer = await ev(`(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   window.fastexTabs.show("tables");
-  for (let i = 0; i < 40 && !document.querySelector(".tg-table"); i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 40 && !document.querySelector(".tg-table"); i++) await wait(100);
+  const toggle = (label) => [...document.querySelectorAll(".tg-menu-toggle")].find((b) => b.textContent.trim() === label);
+  const pick = async (menu, item) => {
+    // A second click on the open menu's button would close it, so dismiss first.
+    document.body.click();
+    await wait(120);
+    toggle(menu).click();
+    await wait(150);
+    const entry = [...document.querySelectorAll(".tg-menu-item")].find((x) => x.textContent.includes(item));
+    if (!entry) return false;
+    entry.click();
+    await wait(350);
+    return true;
+  };
+  await pick("File", "New table");
+  const dialog = document.querySelector(".tg-modal");
+  if (dialog) {
+    const inputs = dialog.querySelectorAll("input");
+    inputs[0].value = "3";
+    inputs[1].value = "3";
+    [...dialog.querySelectorAll("button")].find((b) => /Create/.test(b.textContent))?.click();
+    await wait(400);
+  }
   const out = {
     cells: document.querySelectorAll("td.tg-cell").length,
     guide: document.querySelectorAll(".tg-guide-body h2").length,
     options: document.querySelectorAll("#fx-tables .tg-output").length,
-    code: document.querySelector(".tg-code-src")?.textContent.slice(0, 20),
+    // The code pane may open with a required-packages comment; only the
+    // environment matters here.
+    hasTableEnv: /\\\\begin\\{table\\}/.test(document.querySelector(".tg-code-src")?.textContent ?? ""),
+    code: document.querySelector(".tg-code-src")?.textContent.slice(0, 40),
     collapsed: document.querySelector(".tg-guide")?.classList.contains("collapsed"),
   };
   window.fastexTabs.show("editor");
@@ -210,22 +238,86 @@ const designer = await ev(`(async () => {
 })()`);
 check(
   "tables tab: 3×3 grid, options panel and the guide",
-  designer?.cells === 9 && designer?.guide === 8 && designer?.options === 1 && /\\begin\{table\}/.test(designer?.code ?? ""),
+  designer?.cells === 9 && designer?.guide === 8 && designer?.options === 1 && designer?.hasTableEnv === true,
   designer,
+);
+
+// Cell borders are one pixel, like the site's: a solid line must not be a 2px
+// stroke, and the grid's dotted border must be hidden under it (otherwise the
+// seam reads as a grey line plus a black one, i.e. 2px again).
+const border = await ev(`(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.fastexTabs.show("tables");
+  await wait(200);
+  const toggle = (label) => [...document.querySelectorAll(".tg-menu-toggle")].find((b) => b.textContent.trim() === label);
+  const pick = async (menu, item) => {
+    document.body.click();
+    await wait(120);
+    toggle(menu).click();
+    await wait(150);
+    const entry = [...document.querySelectorAll(".tg-menu-item")].find((x) => x.textContent.includes(item));
+    if (!entry) return false;
+    entry.click();
+    await wait(350);
+    return true;
+  };
+  await pick("File", "New table");
+  const dialog = document.querySelector(".tg-modal");
+  if (dialog) {
+    const inputs = dialog.querySelectorAll("input");
+    inputs[0].value = "3";
+    inputs[1].value = "3";
+    [...dialog.querySelectorAll("button")].find((b) => /Create/.test(b.textContent))?.click();
+    await wait(400);
+  }
+  await pick("Table", "Add all borders");
+  const td = document.querySelector("td.tg-cell");
+  const cs = getComputedStyle(td);
+  const shadow = cs.boxShadow;
+  const widths = [...shadow.matchAll(/(-?[\\d.]+)px/g)].map((m) => Math.abs(Number(m[1])));
+  const sides = [cs.borderTopColor, cs.borderLeftColor, cs.borderBottomColor, cs.borderRightColor];
+  const out = {
+    shadow,
+    widest: widths.length ? Math.max(...widths) : 0,
+    sides,
+    dottedHidden: sides.every((c) => c === "rgba(0, 0, 0, 0)"),
+  };
+  // Leave a plain 3×3 behind for the checks that follow.
+  await pick("File", "New table");
+  const again = document.querySelector(".tg-modal");
+  if (again) {
+    const inputs = again.querySelectorAll("input");
+    inputs[0].value = "3";
+    inputs[1].value = "3";
+    [...again.querySelectorAll("button")].find((b) => /Create/.test(b.textContent))?.click();
+    await wait(400);
+  }
+  window.fastexTabs.show("editor");
+  return out;
+})()`);
+check(
+  "tables borders: a solid line is 1px and hides the dotted grid",
+  border?.widest === 1 && border?.dottedHidden === true,
+  border,
 );
 
 // The options panel's own module: picking Booktabs rewrites the rules, and
 // the header folds the panel and, folded, lists what is not at its default.
 const opts = await ev(`(async () => {
   const pick = (value) => document.querySelector('.tg-output input[name="tg-opt-style"][value="' + value + '"]');
-  if (!pick("booktabs")) return { error: "no booktabs choice" };
+  if (!pick("booktabs") || !pick("standard")) return { error: "no style choice" };
+  // Whatever an earlier run left behind, start from Standard (and expanded).
+  const panel = document.querySelector(".tg-output");
+  if (panel?.classList.contains("collapsed")) document.querySelector(".tg-output .tg-output-toggle")?.click();
+  pick("standard").click();
+  await new Promise((r) => setTimeout(r, 200));
   pick("booktabs").click();
   await new Promise((r) => setTimeout(r, 120));
   const code = document.querySelector(".tg-code-src")?.textContent ?? "";
   document.querySelector(".tg-output .tg-output-toggle")?.click();
   await new Promise((r) => setTimeout(r, 120));
-  const panel = document.querySelector(".tg-output");
-  const folded = { collapsed: panel?.classList.contains("collapsed") === true, summary: panel?.querySelector(".tg-output-summary")?.textContent ?? "" };
+  const pane = document.querySelector(".tg-output");
+  const folded = { collapsed: pane?.classList.contains("collapsed") === true, summary: pane?.querySelector(".tg-output-summary")?.textContent ?? "" };
   document.querySelector(".tg-output .tg-output-toggle")?.click();
   // Back to the default so the designer is left as it was found.
   pick("standard")?.click();

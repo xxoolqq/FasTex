@@ -235,7 +235,7 @@
   vertical-align: middle;
 }
 .tg-border-line-double {
-  border-top: 4px double #333;
+  border-top: 3px double #333;
 }
 
 /* What to do while drawing borders; the site keeps it at the toolbar's end. */

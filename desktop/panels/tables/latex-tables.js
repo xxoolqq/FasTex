@@ -981,6 +981,8 @@ function cellNode(r, c) {
 
   // A double line is drawn as two strokes with a gap, over the cell's own
   // background: box-shadow cannot leave a see-through gap, gradients can.
+  // Both styles are one pixel wide, like the site's own grid: a single line is
+  // 1px, a double line is two 1px strokes with a 1px gap (3px in all).
   const shadow = [];
   const layers = [];
   const sizes = [];
@@ -997,33 +999,54 @@ function cellNode(r, c) {
     if (style !== "double") {
       shadow.push(
         side === "t"
-          ? "inset 0 2px 0 #333"
+          ? "inset 0 1px 0 #333"
           : side === "b"
-            ? "inset 0 -2px 0 #333"
+            ? "inset 0 -1px 0 #333"
             : side === "l"
-              ? "inset 2px 0 0 #333"
-              : "inset -2px 0 0 #333",
+              ? "inset 1px 0 0 #333"
+              : "inset -1px 0 0 #333",
       );
       return;
     }
     if (side === "t" || side === "b") {
       layers.push(
-        "linear-gradient(to bottom, #333 0 1px, transparent 1px 3px, #333 3px 4px)",
+        "linear-gradient(to bottom, #333 0 1px, transparent 1px 2px, #333 2px 3px)",
       );
-      sizes.push("100% 4px");
+      sizes.push("100% 3px");
       positions.push(side === "t" ? "left top" : "left bottom");
     } else {
       layers.push(
-        "linear-gradient(to right, #333 0 1px, transparent 1px 3px, #333 3px 4px)",
+        "linear-gradient(to right, #333 0 1px, transparent 1px 2px, #333 2px 3px)",
       );
-      sizes.push("4px 100%");
+      sizes.push("3px 100%");
       positions.push(side === "l" ? "left top" : "right top");
     }
   };
-  draw("t", sideStyle("t"));
-  draw("l", sideStyle("l"));
-  if (r === model.rows - 1) draw("b", borderStyle(cell, "b"));
-  if (c === model.cols - 1) draw("r", borderStyle(cell, "r"));
+  // The grid's own 1px dotted border (#ccc) would sit next to a solid line and
+  // read as a second, grey border: hide it on every side a line covers, so the
+  // line stays a single crisp stroke. Colours, not widths, so the collapsed
+  // table's geometry does not move.
+  const hideDotted = (side) => {
+    const prop = { t: "borderTopColor", b: "borderBottomColor", l: "borderLeftColor", r: "borderRightColor" }[side];
+    td.style[prop] = "transparent";
+  };
+  /** Draws a side and, when it drew, hides the dotted border underneath it. */
+  const paint = (side, style) => {
+    if (!style) return;
+    draw(side, style);
+    hideDotted(side);
+  };
+  // A cell's own line on a side hides that side's dotted border even when the
+  // stroke itself is drawn by the neighbour on the far side of the seam (a
+  // bottom line belongs to the next row's top edge, a right line to the next
+  // column's left edge).
+  for (const side of ["t", "b", "l", "r"]) {
+    if (borderStyle(cell, side)) hideDotted(side);
+  }
+  paint("t", sideStyle("t"));
+  paint("l", sideStyle("l"));
+  if (r === model.rows - 1) paint("b", borderStyle(cell, "b"));
+  if (c === model.cols - 1) paint("r", borderStyle(cell, "r"));
   if (shadow.length) td.style.boxShadow = shadow.join(",");
   if (layers.length) {
     td.style.backgroundImage = layers.join(", ");
