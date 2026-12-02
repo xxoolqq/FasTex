@@ -530,13 +530,22 @@ const refs = await ev(`(async () => {
   if (!frame) return { src: null, cards: 0, groups: 0 };
   for (let i = 0; i < 60 && !frame.contentDocument?.querySelector(".card"); i++) await new Promise((r) => setTimeout(r, 100));
   const doc = frame.contentDocument;
-  const out = { src: frame.getAttribute("src"), cards: doc?.querySelectorAll(".card").length ?? 0, groups: doc?.querySelectorAll(".group-title").length ?? 0 };
+  const mol = [...(doc?.querySelectorAll(".card a[href]") ?? [])].find((a) => a.href.includes("moldraw.com"));
+  const out = {
+    src: frame.getAttribute("src"),
+    cards: doc?.querySelectorAll(".card").length ?? 0,
+    groups: doc?.querySelectorAll(".group-title").length ?? 0,
+    moldraw: mol?.getAttribute("href") ?? null,
+  };
   window.fastexTabs.show("editor");
   return out;
 })()`);
 check(
   "reference tab: the bundled page loads",
-  refs?.src === "panels/refs/useful.html" && refs?.cards === 27 && refs?.groups === 7,
+  refs?.src === "panels/refs/useful.html" &&
+    refs?.cards === 28 &&
+    refs?.groups === 7 &&
+    refs?.moldraw === "https://www.moldraw.com/zh/",
   refs,
 );
 

@@ -77,12 +77,14 @@ async function menus() {
 let menuState = { lsp: false };
 let activePop = null;
 let activeButton = null;
+let activeMenu = null;
 
 function closeMenu() {
   activePop?.remove();
   activePop = null;
   activeButton?.setAttribute("aria-expanded", "false");
   activeButton = null;
+  activeMenu = null;
 }
 
 function itemRow(item) {
@@ -121,6 +123,7 @@ function openMenu(button, menu) {
   pop.style.top = `${Math.round(rect.bottom + 2)}px`;
   activePop = pop;
   activeButton = button;
+  activeMenu = menu;
   button.setAttribute("aria-expanded", "true");
 }
 
@@ -139,7 +142,14 @@ async function runMenu(id) {
 async function refreshMenuState() {
   try {
     const state = await (await fetch("/api/desktop/menu-state", { cache: "no-store" })).json();
-    if (state && typeof state.lsp === "boolean") menuState = state;
+    if (!state || typeof state.lsp !== "boolean") return;
+    const changed = state.lsp !== menuState.lsp;
+    menuState = state;
+    // The menu is already open: redraw it so the checkmark is not a click
+    // behind (the pop was shown from the previous state).
+    if (changed && activePop && activeMenu && activeButton) {
+      openMenu(activeButton, activeMenu);
+    }
   } catch {
     /* keep the last known state */
   }
@@ -153,18 +163,21 @@ for (const menu of (await menus())) {
   button.setAttribute("aria-haspopup", "true");
   button.setAttribute("aria-expanded", "false");
   button.textContent = menu.label;
-  button.addEventListener("click", async (event) => {
+  button.addEventListener("click", (event) => {
     event.stopPropagation();
     if (activePop && activeButton === button) {
       closeMenu();
       return;
     }
-    await refreshMenuState();
+    // Open with the state already known (instant), then catch up in the
+    // background: the menu must not wait for a round trip to appear.
     openMenu(button, menu);
+    void refreshMenuState();
   });
   button.addEventListener("mouseenter", () => {
     if (!activePop || activeButton === button) return;
-    void refreshMenuState().then(() => openMenu(button, menu));
+    openMenu(button, menu);
+    void refreshMenuState();
   });
   menuBar.append(button);
 }

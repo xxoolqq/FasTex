@@ -131,7 +131,7 @@ node scripts/check/verify-app.mjs 9334
 - 每个页签由各自的模块注册（标题栏不列举页面）
 - 偏好设置：帮助 → 偏好设置… 打开左右两栏的模态框，左栏“通用”，右栏引擎可选并写回配置，
   Esc 关闭；测试后恢复原值
-- 参考资源页签：`panels/refs/useful.html` 载入 27 张卡片
+- 参考资源页签：`panels/refs/useful.html` 载入 28 张卡片（含 MolDraw）
 - 无未捕获异常
 
 加 `--typeset` 还会插入一个标记词并核对 `frame.text`（会改动当前文档，默认不跑）。
