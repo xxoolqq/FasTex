@@ -1,5 +1,5 @@
-// The panel's files: autosave to localStorage, the recent-tables list, the
-// .tgn (this designer's own JSON) save/open pair, and CSV export.
+// The panel's files: autosave to localStorage, the recent-tables list it fills,
+// and CSV export.
 //
 // Split out of latex-tables.js: the grid it reads and writes comes from
 // state.js, and everything that changes the table is handed in (applyParsed,
@@ -9,6 +9,7 @@
 // `scheduleAutosave` is exported on its own: the undo history calls it after
 // every change, which keeps that direction of the dependency one-way.
 
+import { emptyCell } from "./table-model.js";
 import { model, opts } from "./state.js";
 
 let pending = null;
@@ -18,7 +19,7 @@ export function scheduleAutosave() {
   pending?.();
 }
 
-export function createFiles({ el, icon, say, download, setSelection, render, record, rebuildOptions }) {
+export function createFiles({ say, download, setSelection, render, record, rebuildOptions, applyBooktabs }) {
 
   const RECENT_KEY = "fastex.tables.recent";
   let autoTimer = 0;
@@ -82,44 +83,6 @@ export function createFiles({ el, icon, say, download, setSelection, render, rec
     return items.length ? items : [{ label: "No recent tables", disabled: true }];
   }
 
-  function currentTableFile() {
-    return {
-      v: 1,
-      app: "FasTex",
-      rows: model.rows,
-      cols: model.cols,
-      cells: model.cells,
-      aligns: model.aligns,
-      opts: { ...opts },
-    };
-  }
-
-  function saveTgn() {
-    download("table.tgn", JSON.stringify(currentTableFile(), null, 2), "application/json");
-    say("Saved table.tgn");
-  }
-
-  function openTgn() {
-    const input = el("input", {
-      type: "file",
-      accept: ".tgn,.json,application/json",
-      hidden: true,
-    });
-    input.addEventListener("change", async () => {
-      const file = input.files?.[0];
-      input.remove();
-      if (!file) return;
-      try {
-        loadTableFile(JSON.parse(await file.text()));
-        say(`Opened ${file.name}`);
-      } catch (error) {
-        say(`Could not open the file: ${error.message}`, true);
-      }
-    });
-    document.body.append(input);
-    input.click();
-  }
-
   /** Tables saved by earlier builds stored a few options in other shapes. */
   function normalizeStoredOptions(saved) {
     const out = { ...saved };
@@ -149,6 +112,9 @@ export function createFiles({ el, icon, say, download, setSelection, render, rec
     if (data.opts && typeof data.opts === "object") {
       Object.assign(opts, normalizeStoredOptions(data.opts));
       rebuildOptions();
+      // Booktabs draws the rules with top/mid/bottomrule; the panel does this
+      // when the style is picked, so a restored table needs it too.
+      if (opts.style === "booktabs") applyBooktabs?.();
     }
     setSelection(0, 0, 0, 0);
     render();
@@ -175,5 +141,5 @@ export function createFiles({ el, icon, say, download, setSelection, render, rec
   }
 
   pending = autoSave;
-  return { readRecent, recentMenuItems, saveTgn, openTgn, loadTableFile, csvText, downloadCsv, currentTableFile };
+  return { readRecent, recentMenuItems, loadTableFile, csvText, downloadCsv };
 }

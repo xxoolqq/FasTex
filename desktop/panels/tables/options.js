@@ -690,5 +690,7 @@ export function createOptions({ el, opts, model, ownerCell, record, render, upda
     renderOptions();
   }
 
-  return { panel: optionsPanel, applyStoredOptions, buildOptions };
+  // Exposed for a restored table: picking Booktabs in the panel rewrites the
+  // borders, so restoring the option alone must do the same.
+  return { panel: optionsPanel, applyStoredOptions, buildOptions, applyBooktabs: booktabsBorders };
 }

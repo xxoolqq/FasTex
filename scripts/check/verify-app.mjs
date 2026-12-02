@@ -155,6 +155,45 @@ check("tables: number formats", modules?.formats === 5 && modules?.german === "1
 });
 check("tables: code highlighting", String(modules?.html).includes('class="tk-cmd"'), modules?.html);
 
+// The table menu bar: the drawn menus must match the structure in
+// panels/tables/menus.js item for item, and every name it refers to must have
+// a handler (the panel audits that itself at startup).
+const tableMenus = await ev(`(async () => {
+  const { MENUS } = await import("/panels/tables/menus.js");
+  const toggles = [...document.querySelectorAll(".tg-menu-toggle")];
+  const drawn = [];
+  for (const toggle of toggles) {
+    toggle.click();
+    await new Promise((r) => setTimeout(r, 120));
+    drawn.push({
+      label: toggle.textContent.trim(),
+      items: [...document.querySelectorAll(".tg-menu-pop .tg-mi-label")].map((l) => l.textContent),
+    });
+    document.body.click();
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  return {
+    audit: window.fastexTableMenus ?? null,
+    drawn,
+    want: MENUS.map((menu) => ({
+      label: menu.label,
+      items: menu.items.filter((entry) => entry !== "-").map((entry) => entry.label),
+    })),
+  };
+})()`);
+check(
+  "tables menus: drawn items match menus.js",
+  JSON.stringify(tableMenus?.drawn) === JSON.stringify(tableMenus?.want),
+  { drawn: tableMenus?.drawn, want: tableMenus?.want },
+);
+check(
+  "tables menus: every name resolves, nothing unused",
+  Array.isArray(tableMenus?.audit?.missing) &&
+    tableMenus.audit.missing.length === 0 &&
+    tableMenus.audit.unused.length === 0,
+  tableMenus?.audit,
+);
+
 // The designer tab, the reference page, and back to the editor.
 const designer = await ev(`(async () => {
   window.fastexTabs.show("tables");
@@ -255,6 +294,68 @@ check(
   "tables find-and-replace: opens, searches, closes",
   modals?.find?.opened === true && modals?.find?.inputs === 2 && modals?.findClosed === true,
   modals?.find,
+);
+
+// Restoring a recent table goes through files.js -> state.js -> the grid.
+// A synthetic entry is seeded into the recent list, restored from File /
+// Recent tables, and the grid must take its size, text and options (the
+// seeded entry asks for Booktabs, which shows up as \\toprule). The list is
+// put back afterwards.
+const recent = await ev(`(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const KEY = "fastex.tables.recent";
+  const before = localStorage.getItem(KEY);
+  const seeded = {
+    t: Date.now() - 600000,
+    rows: 2,
+    cols: 3,
+    cells: [
+      [{ text: "SEEDED" }, { text: "" }, { text: "" }],
+      [{ text: "" }, { text: "second row" }, { text: "" }],
+    ],
+    aligns: ["l", "l", "l"],
+    opts: { style: "booktabs" },
+  };
+  localStorage.setItem(KEY, JSON.stringify([seeded, ...JSON.parse(before || "[]")]));
+
+  const toggle = (label) => [...document.querySelectorAll(".tg-menu-toggle")].find((b) => b.textContent.trim() === label);
+  toggle("File").click();
+  await wait(150);
+  [...document.querySelectorAll(".tg-menu-item")]
+    .find((x) => x.textContent.includes("Recent tables"))
+    ?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+  await wait(350);
+  const pops = [...document.querySelectorAll(".tg-menu-pop")];
+  const rows = [...(pops[pops.length - 1]?.querySelectorAll(".tg-menu-item") ?? [])];
+  const target = rows.find((row) => row.textContent.includes("3 × 2"));
+  if (target) target.click();
+  await wait(700);
+
+  const cells = [...document.querySelectorAll("td.tg-cell")].map((td) => td.textContent.trim());
+  const code = document.querySelector(".tg-code-src")?.textContent ?? "";
+  const listAfter = JSON.parse(localStorage.getItem(KEY) || "[]").length;
+  const out = {
+    listed: Boolean(target),
+    cells: cells.length,
+    first: cells[0],
+    second: cells[4],
+    toprule: code.includes("\\\\toprule"),
+    savedAfter: listAfter,
+  };
+
+  // Leave the recent list as it was found.
+  if (before === null) localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY, before);
+  return out;
+})()`);
+check(
+  "tables files: a seeded recent table restores size, text and options",
+  recent?.listed === true &&
+    recent?.cells === 6 &&
+    recent?.first === "SEEDED" &&
+    recent?.second === "second row" &&
+    recent?.toprule === true,
+  recent,
 );
 
 const refs = await ev(`(async () => {

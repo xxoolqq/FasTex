@@ -34,6 +34,7 @@ import { createFindReplace } from "./find.js";
 import { createDialogs } from "./dialogs.js";
 import { openSitePage } from "./links.js";
 import { createFiles, scheduleAutosave } from "./files.js";
+import { menuDefs, menuNames } from "./menus.js";
 
 // The panel and its tab. `chrome/tabs.js` knows only that a page registered
 // itself; this file owns everything inside it.
@@ -613,160 +614,130 @@ function toggleAutosave() {
 const find = createFindReplace({ el, cellAt, setSelection, record, render, say });
 const openFindReplace = () => find.open();
 
-function menuDefs() {
-  return [
-    {
-      label: "File",
-      items: () => [
-        { label: "New table...", icon: "file-alt", run: dialogs.newTable },
-        { label: "Recent tables...", icon: "time", items: () => files.recentMenuItems() },
-        "-",
-        { label: "Import CSV or Excel file...", icon: "signin", run: dialogs.importFile },
-        { label: "Paste table data...", icon: "paste", run: dialogs.pasteTable },
-        { label: "Import LaTeX code...", icon: "code", run: dialogs.importLatex },
-        "-",
-        { label: "Download as CSV", icon: "download-alt", run: () => files.downloadCsv() },
-        "-",
-        { label: "Load example table", icon: "lightbulb", run: loadExample },
-      ],
-    },
-    {
-      label: "Edit",
-      items: () => [
-        { label: "Undo", icon: "rotate-left", key: "Ctrl+Z", disabled: hIndex === 0, run: undo },
-        {
-          label: "Redo",
-          icon: "rotate-right",
-          key: "Ctrl+Y",
-          disabled: hIndex >= history.length - 1,
-          run: redo,
-        },
-        "-",
-        { label: "Find and replace...", icon: "search", run: openFindReplace },
-        "-",
-        { label: "Format numbers", icon: "menu-number-format", menu: numberFormatMenu },
-        "-",
-        {
-          label: "Autosave table locally",
-          icon: autoSaveOn ? "check" : "check-minus",
-          run: toggleAutosave,
-        },
-      ],
-    },
-    {
-      label: "Table",
-      items: () => [
-        { label: "Set size", icon: "resize-full", menu: sizeChooserMenu },
-        "-",
-        { label: "Clear table", icon: "circle-blank", run: clearAll },
-        { label: "Clear formatting", icon: "check-minus", run: clearFormatting },
-        "-",
-        { label: "Transpose table", icon: "rotate-right", run: transpose },
-        "-",
-        { label: "Add all borders", icon: "menu-all-borders", run: () => setAllBorders(true) },
-        { label: "Add vertical borders", icon: "menu-vertical-borders", run: () => setSidesBorders("lr") },
-        { label: "Add horizontal borders", icon: "menu-horizontal-borders", run: () => setSidesBorders("tb") },
-        { label: "Remove all borders", icon: "menu-no-borders", run: () => setAllBorders(false) },
-      ],
-    },
-    {
-      label: "Column",
-      items: () => [
-        { label: "Text align", icon: "align-left", items: textAlignMenuItems },
-        "-",
-        {
-          label: "Insert to the left",
-          icon: "arrow-left",
-          run: () => {
-            addCol(model, area().left);
-            commit();
-          },
-        },
-        {
-          label: "Insert to the right",
-          icon: "arrow-right",
-          run: () => {
-            addCol(model, area().right + 1);
-            commit();
-          },
-        },
-        "-",
-        { label: "Remove", icon: "trash", run: removeSelectedCols },
-        "-",
-        { label: "Move column left", icon: "double-angle-left", run: () => moveSelectedColumns(-1) },
-        { label: "Move column right", icon: "double-angle-right", run: () => moveSelectedColumns(1) },
-        "-",
-        {
-          label: "Sort rows ascending",
-          icon: "sort-by-attributes",
-          run: () => {
-            sortRows(model, area().left, false);
-            commit();
-          },
-        },
-        {
-          label: "Sort rows descending",
-          icon: "sort-by-attributes-alt",
-          run: () => {
-            sortRows(model, area().left, true);
-            commit();
-          },
-        },
-      ],
-    },
-    {
-      label: "Row",
-      items: () => [
-        { label: "Insert above", icon: "arrow-up", run: () => { addRow(model, area().top); commit(); } },
-        { label: "Insert below", icon: "arrow-down", run: () => { addRow(model, area().bottom + 1); commit(); } },
-        { label: "Remove", icon: "trash", run: removeSelectedRows },
-        "-",
-        { label: "Move row up", icon: "arrow-up", run: () => { moveRow(model, area().top, area().top - 1); commit(); } },
-        { label: "Move row down", icon: "arrow-down", run: () => { moveRow(model, area().bottom, area().bottom + 1); commit(); } },
-      ],
-    },
-    {
-      label: "Cell",
-      items: () => [
-        { label: "Merge cells", icon: "table", disabled: single(), run: mergeSel },
-        {
-          label: "Split cell",
-          icon: "resize-full",
-          disabled: !hasSpan(),
-          run: splitSel,
-        },
-        "-",
-        { label: "Bold", icon: "bold", key: "Ctrl+B", keepFocus: true, run: () => format("b") },
-        { label: "Italic", icon: "italic", key: "Ctrl+I", keepFocus: true, run: () => format("i") },
-        {
-          label: "Underline",
-          icon: "underline",
-          key: "Ctrl+U",
-          keepFocus: true,
-          run: () => format("u"),
-        },
-      ],
-    },
-    {
-      label: "Help",
-      items: () => [
-        { label: "Quick help", icon: "question-sign", run: dialogs.help },
-        { label: "Documentation", icon: "book", run: () => openSitePage("/help/") },
-        { label: "Guides", icon: "file-text-alt", run: () => openSitePage("/guides/") },
-        {
-          label: "LaTeX tables cheat sheet",
-          icon: "list-alt",
-          run: () => openSitePage("/latex-tables-cheat-sheet"),
-        },
-        { label: "Changelog", icon: "bullhorn", run: () => openSitePage("/changelog") },
-        "-",
-        { label: "Contact with us", icon: "envelope", run: () => openSitePage("/contact") },
-      ],
-    },
+// The menu structure (labels, icons, order, shortcuts) is in menus.js; this is
+// what its names mean. Every action that changes the table ends in commit(),
+// which redraws, records undo and arms autosave.
+const MENU_ACTIONS = {
+  "file.newTable": () => dialogs.newTable(),
+  "file.importFile": () => dialogs.importFile(),
+  "file.paste": () => dialogs.pasteTable(),
+  "file.importLatex": () => dialogs.importLatex(),
+  "file.exportCsv": () => files.downloadCsv(),
+  "file.example": loadExample,
+
+  "edit.undo": undo,
+  "edit.redo": redo,
+  "edit.find": openFindReplace,
+  "edit.autosave": toggleAutosave,
+
+  "table.clear": clearAll,
+  "table.clearFormatting": clearFormatting,
+  "table.transpose": transpose,
+  "table.bordersAll": () => setAllBorders(true),
+  "table.bordersVertical": () => setSidesBorders("lr"),
+  "table.bordersHorizontal": () => setSidesBorders("tb"),
+  "table.bordersNone": () => setAllBorders(false),
+
+  "col.insertLeft": () => {
+    addCol(model, area().left);
+    commit();
+  },
+  "col.insertRight": () => {
+    addCol(model, area().right + 1);
+    commit();
+  },
+  "col.remove": removeSelectedCols,
+  "col.moveLeft": () => moveSelectedColumns(-1),
+  "col.moveRight": () => moveSelectedColumns(1),
+  "col.sortAsc": () => {
+    sortRows(model, area().left, false);
+    commit();
+  },
+  "col.sortDesc": () => {
+    sortRows(model, area().left, true);
+    commit();
+  },
+
+  "row.insertAbove": () => {
+    addRow(model, area().top);
+    commit();
+  },
+  "row.insertBelow": () => {
+    addRow(model, area().bottom + 1);
+    commit();
+  },
+  "row.remove": removeSelectedRows,
+  "row.moveUp": () => {
+    moveRow(model, area().top, area().top - 1);
+    commit();
+  },
+  "row.moveDown": () => {
+    moveRow(model, area().bottom, area().bottom + 1);
+    commit();
+  },
+
+  "cell.merge": mergeSel,
+  "cell.split": splitSel,
+  "cell.bold": () => format("b"),
+  "cell.italic": () => format("i"),
+  "cell.underline": () => format("u"),
+
+  "help.quick": () => dialogs.help(),
+  "help.docs": () => openSitePage("/help/"),
+  "help.guides": () => openSitePage("/guides/"),
+  "help.cheatsheet": () => openSitePage("/latex-tables-cheat-sheet"),
+  "help.changelog": () => openSitePage("/changelog"),
+  "help.contact": () => openSitePage("/contact"),
+};
+
+/** Live state the menu reflects: what is disabled, and the autosave checkbox. */
+const MENU_FLAGS = {
+  canUndo: () => hIndex > 0,
+  canRedo: () => hIndex < history.length - 1,
+  singleCell: () => single(),
+  noSpan: () => !hasSpan(),
+  autosave: () => autoSaveOn,
+};
+
+const MENU_LISTS = {
+  recent: () => files.recentMenuItems(),
+  textAlign: textAlignMenuItems,
+};
+
+const MENU_PANELS = {
+  numberFormat: numberFormatMenu,
+  sizeChooser: sizeChooserMenu,
+};
+
+// Structure and handlers must agree; audited once here so a stale menu entry
+// shows up in the checks instead of as a dead item (see scripts/check).
+{
+  const names = menuNames();
+  const missing = [
+    ...names.actions.filter((id) => !MENU_ACTIONS[id]),
+    ...names.lists.filter((id) => !MENU_LISTS[id]),
+    ...names.panels.filter((id) => !MENU_PANELS[id]),
+    ...names.flags.filter((id) => !MENU_FLAGS[id]),
   ];
+  const unused = [
+    ...Object.keys(MENU_ACTIONS).filter((id) => !names.actions.includes(id)),
+    ...Object.keys(MENU_LISTS).filter((id) => !names.lists.includes(id)),
+    ...Object.keys(MENU_PANELS).filter((id) => !names.panels.includes(id)),
+    ...Object.keys(MENU_FLAGS).filter((id) => !names.flags.includes(id)),
+  ];
+  window.fastexTableMenus = { missing, unused };
+  if (missing.length) console.warn("table menus: no handler for", missing.join(", "));
+  if (unused.length) console.warn("table menus: handler never used", unused.join(", "));
 }
 
-for (const def of menuDefs()) {
+const menuCtx = {
+  action: (id) => (typeof id === "function" ? id : MENU_ACTIONS[id]),
+  flag: (id) => (typeof id === "function" ? id : MENU_FLAGS[id]),
+  list: (id) => MENU_LISTS[id],
+  panel: (id) => MENU_PANELS[id],
+};
+
+for (const def of menuDefs(menuCtx)) {
   const wrap = el("div", { class: "tg-menu", role: "none" });
   const button = el(
     "button",
@@ -1813,7 +1784,7 @@ function downloadTex() {
 }
 
 // -------------------------------------------------------------- file I/O
-// Autosave, the recent list, .tgn save/open and CSV export live in files.js;
+// Autosave, the recent list and CSV export live in files.js;
 // it is created after the options panel, whose rebuild it needs.
 
 // ---------------------------------------------------------------- parsing
@@ -1884,14 +1855,13 @@ function applyParsed(rows, decor = null) {
 const dialogs = createDialogs({ el, applyParsed, resetTable, setSelection, record, render, say, root, result });
 
 const files = createFiles({
-  el,
-  icon,
   say,
   download,
   setSelection,
   render,
   record,
   rebuildOptions: () => options.buildOptions(),
+  applyBooktabs: () => options.applyBooktabs(),
 });
 
 
