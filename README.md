@@ -117,12 +117,13 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9334"
 node scripts/check/verify-app.mjs 9334
 ```
 
-检查项（默认只读，共 22 项）：
+检查项（默认只读，共 24 项）：
 
 - 标题栏与编辑器已挂载；七个菜单及每项与 `desktop/chrome/menus.json` 完全一致
 - `/api/` 只服务页面自身：页面自己的请求得 200，带别的站点 `Origin` 的请求得 403
 - 表格设计器的三个拆分模块：CSV（含引号内逗号）、LaTeX 回读、列格式、数字格式、代码高亮
 - 表格页签：3×3 网格、输出选项面板、说明板块 8 节；选项面板改 Booktabs 会重写规则、折叠时给出摘要
+- 表格对话框（新建 / 粘贴）能打开并取消，查找替换能打开、搜索、关闭
 - 每个页签由各自的模块注册（标题栏不列举页面）
 - 参考资源页签：`panels/refs/useful.html` 载入 27 张卡片
 - 无未捕获异常
@@ -181,15 +182,25 @@ node scripts/check/verify-app.mjs 9334
 
 源码在 `desktop/panels/tables/`，按职责分文件：
 
+数据与行为分开：`state.js` 是唯一可变状态（`model` 网格、`opts` 选项），
+其余模块只导出函数；需要改网格的模块通过参数拿到操作（如 `applyParsed`、
+`setSelection`），不自己实现。
+
 | 文件 | 职责 |
 |---|---|
+| `state.js` | 共享状态：`model`（网格）、`opts`（输出选项），均原地修改 |
 | `table-model.js` | 纯函数生成器（可单独 `node --test` 式调用） |
-| `latex-tables.js` | 页面：网格、选区、编辑、动作、菜单、对话框、文件读写 |
-| `options.js` | 输出选项面板（`createOptions({el, opts, model, ownerCell, record, render, updateCode})`） |
+| `latex-tables.js` | 页面：网格渲染、选区、编辑、动作、菜单、文件读写、启动 |
+| `options.js` | 输出选项面板（`createOptions({el, ownerCell, record, render, updateCode})`） |
+| `find.js` | 查找替换（`createFindReplace({el, cellAt, setSelection, record, render, say})`） |
+| `dialogs.js` | 新建 / 粘贴 / 导入 LaTeX / 导入 CSV-Excel / 快速帮助（`createDialogs({...})`） |
+| `files.js` | 自动保存、最近表格、`.tgn` 存取、CSV 导出（`createFiles({...})`） |
 | `parse.js` | CSV / LaTeX 回读 |
+| `xlsx-import.js` | `.xlsx` / `.xlsm` 工作簿读取（自带 unzip + XML 扫描） |
 | `number-format.js` | 数字格式 |
 | `highlight.js` | 代码高亮 |
-| `guide.js` | 说明板块（`createGuide({el, openExternal})`） |
+| `guide.js` | 说明板块（`createGuide({el})`） |
+| `links.js` | 打开站内链接（`openSitePage`） |
 | `latex-tables.css`、`assets/` | 样式、图标字体与精灵 |
 
 图标来自 <https://www.tablesgenerator.com> 使用的 Font Awesome 3.2.1 webfont（SIL OFL 1.1），以及同站的两个 SVG 精灵（合并/拆分单元格）。`scripts/build/brand-web.mjs` 会把 `desktop/panels/tables/` 整个复制进 `web/panels/tables/`，并按 `assets/icon-glyphs.json` 生成 `icons.css`。

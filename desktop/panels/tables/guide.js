@@ -3,10 +3,12 @@
 // with a 46em column of running text) and folded by clicking its heading, as
 // "Output options" is.
 //
-// Split out of latex-tables.js: everything it needs is handed in (the element
-// helper and the link opener), so it owns no other state.
+// Split out of latex-tables.js: the element helper is handed in, and its links
+// open through links.js, so it owns no other state.
 
-export function createGuide({ el, openExternal }) {
+import { openSitePage } from "./links.js";
+
+export function createGuide({ el }) {
   // ------------------------------------------------------------------- guide
   // The page's "LaTeX Tables Generator" help block, in Chinese: the site's own
   // sections, laid out like its bottom block (a grey band with a 46em column of
@@ -35,7 +37,7 @@ export function createGuide({ el, openExternal }) {
         target?.scrollIntoView({ block: "start", behavior: "smooth" });
         return;
       }
-      openExternal(path);
+      openSitePage(path);
     });
     return link;
   }

@@ -200,6 +200,63 @@ check(
   opts,
 );
 
+// The dialogs (dialogs.js) open and cancel without touching the table, and
+// find and replace (find.js) opens and reports a miss without editing a cell.
+const modals = await ev(`(async () => {
+  const menu = (label) => [...document.querySelectorAll(".tg-menu-toggle")].find((b) => b.textContent.trim() === label);
+  const pick = async (label, item) => {
+    menu(label).click();
+    await new Promise((r) => setTimeout(r, 150));
+    const entry = [...document.querySelectorAll(".tg-menu-item")].find((x) => x.textContent.includes(item));
+    if (!entry) return null;
+    entry.click();
+    await new Promise((r) => setTimeout(r, 300));
+    return document.querySelector(".tg-modal");
+  };
+  const cancel = (dialog) => {
+    [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Cancel" || b.textContent === "Close")?.click();
+  };
+  const out = {};
+  const fresh = await pick("File", "New table");
+  out.newTable = fresh ? { title: fresh.querySelector("h2")?.textContent, inputs: fresh.querySelectorAll("input").length } : null;
+  if (fresh) cancel(fresh);
+  await new Promise((r) => setTimeout(r, 200));
+  out.afterNew = document.querySelectorAll(".tg-modal").length;
+
+  const paste = await pick("File", "Paste table data");
+  out.paste = paste ? { title: paste.querySelector("h2")?.textContent, box: !!paste.querySelector("textarea, [contenteditable]") } : null;
+  if (paste) cancel(paste);
+  await new Promise((r) => setTimeout(r, 200));
+
+  const find = await pick("Edit", "Find and replace");
+  const panel = document.querySelector(".tg-fr");
+  out.find = { opened: !!panel && !panel.hidden, inputs: panel?.querySelectorAll("input[type=text]").length ?? 0 };
+  if (panel && !panel.hidden) {
+    const search = panel.querySelector("input[type=text]");
+    search.value = "zz-not-in-this-table";
+    [...panel.querySelectorAll("button")].find((b) => b.textContent === "Find")?.click();
+    await new Promise((r) => setTimeout(r, 250));
+    [...panel.querySelectorAll("button")].find((b) => b.textContent === "Close")?.click();
+    out.findClosed = panel.hidden;
+  }
+  out.modalsLeft = document.querySelectorAll(".tg-modal").length;
+  return out;
+})()`);
+check(
+  "tables dialogs: New table and Paste open, and cancel cleanly",
+  modals?.newTable?.title === "New table" &&
+    modals?.newTable?.inputs === 2 &&
+    modals?.paste?.box === true &&
+    modals?.afterNew === 0 &&
+    modals?.modalsLeft === 0,
+  modals,
+);
+check(
+  "tables find-and-replace: opens, searches, closes",
+  modals?.find?.opened === true && modals?.find?.inputs === 2 && modals?.findClosed === true,
+  modals?.find,
+);
+
 const refs = await ev(`(async () => {
   window.fastexTabs.show("refs");
   let frame = null;

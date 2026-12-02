@@ -12,7 +12,6 @@ import {
   addRow,
   borderStyle,
   createModel,
-  emptyCell,
   inlineRuns,
   merge,
   moveCol,
@@ -25,12 +24,16 @@ import {
   splitAt,
   toLatex,
 } from "./table-model.js";
-import { openWorkbook } from "./xlsx-import.js";
-import { NUMBER_FORMATS, formatNumberText, parseNumberText } from "./number-format.js";
+import { NUMBER_FORMATS, formatNumberText } from "./number-format.js";
 import { escapeHtml, highlight } from "./highlight.js";
 import { parseCsv, parseDelimited, parseLatexTable, readCell } from "./parse.js";
 import { createGuide } from "./guide.js";
 import { createOptions } from "./options.js";
+import { model, opts } from "./state.js";
+import { createFindReplace } from "./find.js";
+import { createDialogs } from "./dialogs.js";
+import { openSitePage } from "./links.js";
+import { createFiles, scheduleAutosave } from "./files.js";
 
 // The panel and its tab. `chrome/tabs.js` knows only that a page registered
 // itself; this file owns everything inside it.
@@ -42,27 +45,8 @@ root.setAttribute("aria-label", "LaTeX 表格设计");
 root.hidden = true;
 document.body.append(root);
 
-const model = createModel(3, 3);
-
-const opts = {
-  style: "standard",
-  caption: "",
-  captionPos: "none",
-  captionLabel: "tab:my-table",
-  center: true,
-  landscape: false,
-  spanBoth: false,
-  fontSize: "normal",
-  rowSpacing: "normal",
-  colSpacing: "normal",
-  width: "natural",
-  splitPages: false,
-  repeatHeader: false,
-  continued: false,
-  complete: false,
-  escape: true,
-  layout: "aligned",
-};
+// The grid and the output options are shared with the modules beside this
+// file (state.js); selection and edit mode stay here, with the grid's events.
 
 let sel = { r0: 0, c0: 0, r1: 0, c1: 0 };
 let anchor = { r: 0, c: 0 };
@@ -171,7 +155,7 @@ function record() {
   if (history.length > 80) history = history.slice(-80);
   hIndex = history.length - 1;
   syncToolbar();
-  autoSave();
+  if (autoSaveOn) scheduleAutosave();
 }
 
 function restore(index) {
@@ -624,228 +608,24 @@ function toggleAutosave() {
   say(autoSaveOn ? "Autosave is on" : "Autosave is off");
 }
 
-// -------------------------------------------------------- find and replace
-
-let findPanel = null;
-
-function openFindReplace() {
-  if (!findPanel) findPanel = buildFindPanel();
-  findPanel.root.hidden = false;
-  findPanel.search.focus();
-  findPanel.search.select();
-}
-
-function buildFindPanel() {
-  const root = el("div", { class: "tg-fr", hidden: true });
-  const wrap = el("div", { class: "tg-fr-wrap" });
-  const search = el("input", { type: "text", spellcheck: "false" });
-  const replace = el("input", { type: "text", spellcheck: "false" });
-  const regex = el("input", { type: "checkbox" });
-  const guide = el("a", {
-    href: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_Expressions",
-    target: "_blank",
-    rel: "nofollow",
-    text: " (guide)",
-  });
-  const head = el("div", { class: "tg-fr-head" }, el("h2", { text: "Find and replace" }));
-  const body = el(
-    "div",
-    { class: "tg-fr-body" },
-    head,
-    el(
-      "div",
-      { class: "tg-fr-row" },
-      el("label", {}, el("span", { text: "Search for" }), search),
-    ),
-    el(
-      "div",
-      { class: "tg-fr-row" },
-      el("label", {}, el("span", { text: "Replace with" }), replace),
-    ),
-    el(
-      "div",
-      { class: "tg-fr-row" },
-      el(
-        "label",
-        {},
-        regex,
-        el("span", { class: "tg-fr-inline-text" }, "Use regular expressions", guide),
-      ),
-    ),
-  );
-  const bottom = el("div", { class: "tg-fr-row tg-fr-end" });
-  const findButton = el("button", { type: "button", class: "tg-btn", text: "Find" });
-  const replaceButton = el("button", { type: "button", class: "tg-btn", text: "Replace" });
-  const allButton = el("button", { type: "button", class: "tg-btn", text: "Replace all" });
-  const closeButton = el("button", { type: "button", class: "tg-btn", text: "Close" });
-  bottom.append(findButton, replaceButton, allButton, closeButton);
-  body.append(bottom);
-  wrap.append(body);
-  root.append(wrap);
-  document.body.append(root);
-
-  const state = { match: null };
-
-  const matcher = () => {
-    const term = search.value;
-    if (!term) return null;
-    if (!regex.checked) return (text) => text.includes(term);
-    try {
-      const pattern = new RegExp(term);
-      return (text) => pattern.test(text);
-    } catch {
-      say("Invalid regular expression", true);
-      return null;
-    }
-  };
-
-  const cellsInOrder = () => {
-    const list = [];
-    for (let r = 0; r < model.rows; r++) {
-      for (let c = 0; c < model.cols; c++) {
-        if (!model.cells[r][c].cover) list.push({ r, c });
-      }
-    }
-    return list;
-  };
-
-  const select = (r, c) => {
-    state.match = { r, c };
-    setSelection(r, c, r, c);
-    cellAt(r, c)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  };
-
-  const findNext = () => {
-    const test = matcher();
-    if (!test) return false;
-    const cells = cellsInOrder();
-    let start = 0;
-    if (state.match) {
-      const index = cells.findIndex((cell) => cell.r === state.match.r && cell.c === state.match.c);
-      if (index >= 0) start = index + 1;
-    }
-    for (let i = 0; i < cells.length; i++) {
-      const { r, c } = cells[(start + i) % cells.length];
-      if (test(model.cells[r][c].text)) {
-        select(r, c);
-        return true;
-      }
-    }
-    state.match = null;
-    say("No matches", true);
-    return false;
-  };
-
-  const replaceCurrent = () => {
-    if (!search.value) return;
-    if (!state.match) {
-      findNext();
-      return;
-    }
-    const cell = model.cells[state.match.r][state.match.c];
-    let next = cell.text;
-    if (regex.checked) {
-      try {
-        next = cell.text.replace(new RegExp(search.value), replace.value);
-      } catch {
-        say("Invalid regular expression", true);
-        return;
-      }
-    } else {
-      next = cell.text.split(search.value).join(replace.value);
-    }
-    if (next !== cell.text) {
-      cell.text = next;
-      cell.marks = null;
-      render();
-      record();
-    }
-    state.match = null;
-    findNext();
-  };
-
-  const replaceAll = () => {
-    if (!search.value) return;
-    let pattern = null;
-    if (regex.checked) {
-      try {
-        pattern = new RegExp(search.value);
-      } catch {
-        say("Invalid regular expression", true);
-        return;
-      }
-    }
-    let changed = 0;
-    for (let r = 0; r < model.rows; r++) {
-      for (let c = 0; c < model.cols; c++) {
-        const cell = model.cells[r][c];
-        if (cell.cover) continue;
-        const next = pattern
-          ? cell.text.replace(pattern, replace.value)
-          : cell.text.split(search.value).join(replace.value);
-        if (next !== cell.text) {
-          cell.text = next;
-          cell.marks = null;
-          changed += 1;
-        }
-      }
-    }
-    if (changed) {
-      state.match = null;
-      render();
-      record();
-      say(`Replaced ${changed} ${changed === 1 ? "cell" : "cells"}`);
-    }
-  };
-
-  findButton.addEventListener("click", findNext);
-  replaceButton.addEventListener("click", replaceCurrent);
-  allButton.addEventListener("click", replaceAll);
-  closeButton.addEventListener("click", () => {
-    root.hidden = true;
-  });
-  search.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      findNext();
-    }
-  });
-
-  wrap.style.left = `${Math.max(20, Math.min(500, innerWidth - 640))}px`;
-  wrap.style.top = `${Math.max(20, Math.min(200, innerHeight - 300))}px`;
-  head.addEventListener("mousedown", (event) => {
-    if (event.button !== 0) return;
-    const box = wrap.getBoundingClientRect();
-    const startX = event.screenX;
-    const startY = event.screenY;
-    const move = (moveEvent) => {
-      wrap.style.left = `${Math.round(box.left + moveEvent.screenX - startX)}px`;
-      wrap.style.top = `${Math.round(box.top + moveEvent.screenY - startY)}px`;
-    };
-    const up = () => {
-      document.removeEventListener("mousemove", move);
-      document.removeEventListener("mouseup", up);
-    };
-    document.addEventListener("mousemove", move);
-    document.addEventListener("mouseup", up);
-  });
-
-  return { root, wrap, search };
-}
+// Find and replace lives in find.js; the grid walk and the selection are
+// handed to it, so it keeps no copy of the model's row/column logic.
+const find = createFindReplace({ el, cellAt, setSelection, record, render, say });
+const openFindReplace = () => find.open();
 
 function menuDefs() {
   return [
     {
       label: "File",
       items: () => [
-        { label: "New table...", icon: "file-alt", run: newTableDialog },
-        { label: "Recent tables...", icon: "time", items: recentMenuItems },
+        { label: "New table...", icon: "file-alt", run: dialogs.newTable },
+        { label: "Recent tables...", icon: "time", items: () => files.recentMenuItems() },
         "-",
-        { label: "Import CSV or Excel file...", icon: "signin", run: importFileDialog },
-        { label: "Paste table data...", icon: "paste", run: pasteTableDialog },
-        { label: "Import LaTeX code...", icon: "code", run: importLatexDialog },
+        { label: "Import CSV or Excel file...", icon: "signin", run: dialogs.importFile },
+        { label: "Paste table data...", icon: "paste", run: dialogs.pasteTable },
+        { label: "Import LaTeX code...", icon: "code", run: dialogs.importLatex },
         "-",
-        { label: "Download as CSV", icon: "download-alt", run: downloadCsv },
+        { label: "Download as CSV", icon: "download-alt", run: () => files.downloadCsv() },
         "-",
         { label: "Load example table", icon: "lightbulb", run: loadExample },
       ],
@@ -970,17 +750,17 @@ function menuDefs() {
     {
       label: "Help",
       items: () => [
-        { label: "Quick help", icon: "question-sign", run: showHelp },
-        { label: "Documentation", icon: "book", run: () => openExternal("/help/") },
-        { label: "Guides", icon: "file-text-alt", run: () => openExternal("/guides/") },
+        { label: "Quick help", icon: "question-sign", run: dialogs.help },
+        { label: "Documentation", icon: "book", run: () => openSitePage("/help/") },
+        { label: "Guides", icon: "file-text-alt", run: () => openSitePage("/guides/") },
         {
           label: "LaTeX tables cheat sheet",
           icon: "list-alt",
-          run: () => openExternal("/latex-tables-cheat-sheet"),
+          run: () => openSitePage("/latex-tables-cheat-sheet"),
         },
-        { label: "Changelog", icon: "bullhorn", run: () => openExternal("/changelog") },
+        { label: "Changelog", icon: "bullhorn", run: () => openSitePage("/changelog") },
         "-",
-        { label: "Contact with us", icon: "envelope", run: () => openExternal("/contact") },
+        { label: "Contact with us", icon: "envelope", run: () => openSitePage("/contact") },
       ],
     },
   ];
@@ -2033,161 +1813,8 @@ function downloadTex() {
 }
 
 // -------------------------------------------------------------- file I/O
-
-const RECENT_KEY = "fastex.tables.recent";
-let autoTimer = 0;
-
-function readRecent() {
-  try {
-    const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-
-function autoSave() {
-  if (!autoSaveOn) return;
-  clearTimeout(autoTimer);
-  autoTimer = setTimeout(() => {
-    try {
-      const list = readRecent();
-      const entry = {
-        t: Date.now(),
-        rows: model.rows,
-        cols: model.cols,
-        cells: model.cells,
-        aligns: model.aligns,
-        opts: { ...opts },
-      };
-      if (list[0] && Date.now() - list[0].t < 120000) list[0] = entry;
-      else list.unshift(entry);
-      localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 8)));
-    } catch {
-      /* storage is full or blocked: recent tables are a convenience only */
-    }
-  }, 1500);
-}
-
-function timeLabel(stamp) {
-  const date = new Date(stamp);
-  const sameDay = date.toDateString() === new Date().toDateString();
-  return sameDay
-    ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleDateString();
-}
-
-function recentMenuItems() {
-  const list = readRecent();
-  const current = JSON.stringify({ rows: model.rows, cols: model.cols, cells: model.cells });
-  const items = list
-    .filter(
-      (entry) =>
-        JSON.stringify({ rows: entry.rows, cols: entry.cols, cells: entry.cells }) !== current,
-    )
-    .slice(0, 6)
-    .map((entry) => ({
-      label: `${entry.cols} × ${entry.rows} · ${timeLabel(entry.t)}`,
-      icon: "table",
-      run: () => {
-        loadTableFile(entry);
-        say("Table restored");
-      },
-    }));
-  return items.length ? items : [{ label: "No recent tables", disabled: true }];
-}
-
-function currentTableFile() {
-  return {
-    v: 1,
-    app: "FasTex",
-    rows: model.rows,
-    cols: model.cols,
-    cells: model.cells,
-    aligns: model.aligns,
-    opts: { ...opts },
-  };
-}
-
-function saveTgn() {
-  download("table.tgn", JSON.stringify(currentTableFile(), null, 2), "application/json");
-  say("Saved table.tgn");
-}
-
-function openTgn() {
-  const input = el("input", {
-    type: "file",
-    accept: ".tgn,.json,application/json",
-    hidden: true,
-  });
-  input.addEventListener("change", async () => {
-    const file = input.files?.[0];
-    input.remove();
-    if (!file) return;
-    try {
-      loadTableFile(JSON.parse(await file.text()));
-      say(`Opened ${file.name}`);
-    } catch (error) {
-      say(`Could not open the file: ${error.message}`, true);
-    }
-  });
-  document.body.append(input);
-  input.click();
-}
-
-/** Tables saved by earlier builds stored a few options in other shapes. */
-function normalizeStoredOptions(saved) {
-  const out = { ...saved };
-  const font = String(out.fontSize ?? "");
-  out.fontSize = font.startsWith("\\") ? font.slice(1) : font || "normal";
-  const gap = String(out.colSpacing ?? "");
-  out.colSpacing =
-    gap === "2pt" ? "narrow" : gap === "12pt" ? "wide" : gap === "" ? "normal" : out.colSpacing;
-  out.rowSpacing = String(out.rowSpacing ?? "") || "normal";
-  out.captionLabel = out.captionLabel ?? out.label ?? "tab:my-table";
-  delete out.label;
-  return out;
-}
-
-function loadTableFile(data) {
-  if (!data || !Array.isArray(data.cells) || data.cells.length === 0) {
-    throw new Error("this is not a table file");
-  }
-  const rows = Math.max(1, Math.min(Number(data.rows) || data.cells.length, 500));
-  const cols = Math.max(1, Math.min(Number(data.cols) || data.cells[0]?.length || 1, 60));
-  model.rows = rows;
-  model.cols = cols;
-  model.cells = Array.from({ length: rows }, (_, r) =>
-    Array.from({ length: cols }, (_, c) => ({ ...emptyCell(), ...(data.cells[r]?.[c] ?? {}) })),
-  );
-  model.aligns = Array.from({ length: cols }, (_, c) => data.aligns?.[c] ?? "l");
-  if (data.opts && typeof data.opts === "object") {
-    Object.assign(opts, normalizeStoredOptions(data.opts));
-    options.buildOptions();
-  }
-  setSelection(0, 0, 0, 0);
-  render();
-  record();
-}
-
-function csvText() {
-  const quote = (value) => (/[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
-  const lines = [];
-  for (let r = 0; r < model.rows; r++) {
-    const line = [];
-    for (let c = 0; c < model.cols; c++) {
-      const cell = model.cells[r][c];
-      line.push(cell.cover ? "" : quote(cell.text));
-    }
-    lines.push(line.join(","));
-  }
-  return lines.join("\n");
-}
-
-function downloadCsv() {
-  download("table.csv", csvText(), "text/csv");
-  say("Saved table.csv");
-}
+// Autosave, the recent list, .tgn save/open and CSV export live in files.js;
+// it is created after the options panel, whose rebuild it needs.
 
 // ---------------------------------------------------------------- parsing
 // parseCsv / parseDelimited / readCell / parseLatexTable live in parse.js.
@@ -2252,458 +1879,21 @@ function applyParsed(rows, decor = null) {
   record();
 }
 
-// --------------------------------------------------------------- dialogs
+// The dialogs live in dialogs.js; they end in the grid operations below,
+// which are handed to them so the file layout stays one-way.
+const dialogs = createDialogs({ el, applyParsed, resetTable, setSelection, record, render, say, root, result });
 
-function applyGrid(grid) {
-  model.rows = Math.max(1, Math.min(grid.rows, 500));
-  model.cols = Math.max(1, Math.min(grid.cols, 60));
-  model.cells = createModel(model.rows, model.cols).cells;
-  model.aligns = Array.from({ length: model.cols }, () => "l");
-  for (let r = 0; r < model.rows; r++) {
-    for (let c = 0; c < model.cols; c++) {
-      const source = grid.cells[r]?.[c];
-      if (!source) continue;
-      const cell = model.cells[r][c];
-      if (source.cover) {
-        cell.cover = source.cover;
-        continue;
-      }
-      cell.text = source.text ?? "";
-      cell.colspan = Math.max(1, Math.min(source.colspan || 1, model.cols - c));
-      cell.rowspan = Math.max(1, Math.min(source.rowspan || 1, model.rows - r));
-      if (source.align) cell.align = source.align;
-      if (source.valign && cell.rowspan > 1) cell.valign = source.valign;
-      if (source.color) cell.color = source.color;
-      if (source.bg) cell.bg = source.bg;
-    }
-  }
-  setSelection(0, 0, 0, 0);
-  render();
-  record();
-}
-
-function decodeCsvFile(buffer) {
-  const bytes = new Uint8Array(buffer);
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
-  return new TextDecoder("utf-8").decode(bytes);
-}
-
-function csvGrid(text) {
-  const source = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").replace(/\n+$/, "");
-  if (!source.trim()) return null;
-  const firstLine = source.split("\n")[0];
-  const tabs = (firstLine.match(/\t/g) || []).length;
-  const commas = (firstLine.match(/,/g) || []).length;
-  const semicolons = (firstLine.match(/;/g) || []).length;
-  const delimiter = tabs && tabs >= commas && tabs >= semicolons ? "\t" : semicolons > commas ? ";" : ",";
-  const rows = parseCsv(source, delimiter);
-  let cols = 0;
-  for (const line of rows) cols = Math.max(cols, line.length);
-  const cells = rows.map((line) =>
-    Array.from({ length: cols }, (_, c) => ({
-      text: line[c] ?? "",
-      colspan: 1,
-      rowspan: 1,
-      cover: null,
-      align: null,
-      valign: null,
-      color: null,
-      bg: null,
-    })),
-  );
-  while (cells.length > 1 && cells[cells.length - 1].every((cell) => !cell.text)) cells.pop();
-  let width = cols;
-  while (width > 1 && cells.every((line) => !line[width - 1].text)) width -= 1;
-  return {
-    rows: cells.length,
-    cols: Math.max(1, width),
-    cells: cells.map((line) => line.slice(0, Math.max(1, width))),
-  };
-}
-
-function cannotImport(kind) {
-  say(
-    kind === "excel"
-      ? "The file cannot be imported. Please make sure it is an Excel workbook (.xlsx)."
-      : "The file cannot be imported. Please make sure it is a CSV file.",
-    true,
-  );
-}
-
-async function importFile(file) {
-  let buffer;
-  try {
-    buffer = await file.arrayBuffer();
-  } catch {
-    cannotImport("excel");
-    return;
-  }
-  const bytes = new Uint8Array(buffer);
-  const looksLikeZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
-  const name = (file.name || "").toLowerCase();
-  if (looksLikeZip || /\.xlsx?$|\.xlsm$/.test(name)) {
-    let workbook;
-    try {
-      workbook = await openWorkbook(buffer);
-    } catch {
-      cannotImport("excel");
-      return;
-    }
-    if (!workbook.sheets.length) {
-      cannotImport("excel");
-      return;
-    }
-    let index = 0;
-    if (workbook.sheets.length > 1) {
-      index = await chooseSheet(workbook.sheets.map((sheet) => sheet.name));
-      if (index === null) return;
-    }
-    let grid;
-    try {
-      grid = await workbook.sheets[index].read();
-    } catch {
-      cannotImport("excel");
-      return;
-    }
-    applyGrid(grid);
-    say(`Imported ${grid.rows} rows`);
-    return;
-  }
-  const grid = csvGrid(decodeCsvFile(buffer));
-  if (!grid) {
-    cannotImport("csv");
-    return;
-  }
-  applyGrid(grid);
-  say(`Imported ${grid.rows} rows`);
-}
-
-function chooseSheet(names) {
-  return new Promise((resolve) => {
-    const list = el("div", { class: "tg-sheet-list" });
-    names.forEach((name, index) => {
-      const radio = el("input", { type: "radio", name: "tg-sheet", value: String(index) });
-      if (index === 0) radio.checked = true;
-      list.append(el("label", {}, radio, el("span", { text: name })));
-    });
-    const body = el(
-      "div",
-      { class: "tg-dialog-stack" },
-      el("p", { text: "The workbook has more than one sheet. Which one do you want to import?" }),
-      list,
-    );
-    const { dialog, close } = openDialog({
-      title: "Choose a sheet",
-      body,
-      onClose: () => resolve(null),
-    });
-    const importBtn = dialogButton("Import", true, () => {
-      const checked = list.querySelector('input[name="tg-sheet"]:checked');
-      resolve(Number(checked?.value ?? 0));
-      close();
-    });
-    dialog.append(dialogFoot(dialogButton("Cancel", false, close), importBtn));
-    list.querySelector("input")?.focus();
-  });
-}
-
-function importFileDialog() {
-  const fileInput = el("input", {
-    type: "file",
-    id: "tg-import-file",
-    accept:
-      ".csv,.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv",
-  });
-  const intro = el("p");
-  intro.append(
-    "Choose an Excel workbook (.xlsx) or a CSV (comma-separated values) file. Of a workbook, you choose the sheet; its cells come with their merged cells, formatting and number formats as Excel shows them. Most other spreadsheet software can save a sheet in one of these formats with ",
-    el("em", { text: "File / Save As..." }),
-    " or ",
-    el("em", { text: "Export" }),
-    ".",
-  );
-  const body = el(
-    "div",
-    { class: "tg-dialog-stack tg-import" },
-    intro,
-    el(
-      "div",
-      { class: "tg-import-file" },
-      el("label", { for: "tg-import-file", text: "Select a file" }),
-      fileInput,
-    ),
-    el("p", {
-      class: "tg-import-note",
-      text: "Save a CSV file with the UTF-8 character encoding, otherwise some of its characters may be shown wrong.",
-    }),
-  );
-  const { dialog, close } = openDialog({ title: "Import a CSV or Excel file", body });
-  const importBtn = dialogButton("Import", true, async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return say("Select a file to import", true);
-    close();
-    await importFile(file);
-  });
-  dialog.append(dialogFoot(dialogButton("Cancel", false, close), importBtn));
-  fileInput.focus();
-}
-
-root.addEventListener("dragover", (event) => {
-  if (Array.from(event.dataTransfer?.types || []).includes("Files")) {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-  }
-});
-root.addEventListener("drop", (event) => {
-  const file = event.dataTransfer?.files?.[0];
-  if (!file) return;
-  event.preventDefault();
-  importFile(file);
+const files = createFiles({
+  el,
+  icon,
+  say,
+  download,
+  setSelection,
+  render,
+  record,
+  rebuildOptions: () => options.buildOptions(),
 });
 
-function openDialog({ title, body, onClose, bodyClass, wide }) {
-  const back = el("div", { class: "tg-modal-back" });
-  const closeButton = el("button", {
-    type: "button",
-    class: "tg-modal-close",
-    "aria-label": "Close",
-    text: "×",
-  });
-  const dialog = el(
-    "div",
-    {
-      class: "tg-modal" + (wide ? " tg-modal-wide" : ""),
-      role: "dialog",
-      "aria-modal": "true",
-      "aria-label": title,
-    },
-    el("div", { class: "tg-modal-head" }, el("h2", { text: title }), closeButton),
-    el(
-      "div",
-      { class: "tg-modal-body" + (bodyClass ? ` ${bodyClass}` : "") },
-      body,
-    ),
-  );
-  const close = () => {
-    if (!back.isConnected) return;
-    back.remove();
-    document.removeEventListener("keydown", onKey);
-    onClose?.();
-  };
-  const onKey = (event) => {
-    if (event.key === "Escape") close();
-  };
-  closeButton.addEventListener("click", close);
-  back.addEventListener("mousedown", (event) => {
-    if (event.target === back) close();
-  });
-  document.addEventListener("keydown", onKey);
-  back.append(dialog);
-  root.append(back);
-  return { back, dialog, close };
-}
-
-function dialogButton(label, primary, onClick) {
-  const button = el("button", {
-    type: "button",
-    class: "tg-btn" + (primary ? " tg-btn-primary" : ""),
-    text: label,
-  });
-  button.addEventListener("click", onClick);
-  return button;
-}
-
-function dialogFoot(...buttons) {
-  return el("div", { class: "tg-modal-foot" }, buttons);
-}
-
-function newTableDialog() {
-  const rowsInput = el("input", {
-    class: "tg-opt-text",
-    type: "number",
-    min: "1",
-    max: "100",
-    value: String(model.rows),
-  });
-  const colsInput = el("input", {
-    class: "tg-opt-text",
-    type: "number",
-    min: "1",
-    max: "30",
-    value: String(model.cols),
-  });
-  const body = el(
-    "div",
-    { class: "tg-dialog-stack" },
-    el(
-      "div",
-      { class: "tg-dialog-grid" },
-      el("label", { class: "tg-field" }, el("span", { text: "Rows" }), rowsInput),
-      el("label", { class: "tg-field" }, el("span", { text: "Columns" }), colsInput),
-    ),
-    el("p", { class: "tg-muted", text: "The current table is replaced. Ctrl+Z brings it back." }),
-  );
-  const { dialog, close } = openDialog({ title: "New table", body });
-  const create = dialogButton("Create table", true, () => {
-    const rows = Math.max(1, Math.min(Number(rowsInput.value) || 3, 100));
-    const cols = Math.max(1, Math.min(Number(colsInput.value) || 3, 30));
-    close();
-    resetTable(rows, cols);
-  });
-  dialog.append(dialogFoot(dialogButton("Cancel", false, close), create));
-  rowsInput.focus();
-  rowsInput.select();
-}
-
-function pasteTableDialog() {
-  const box = el("div", {
-    class: "tg-paste-target",
-    contenteditable: "true",
-    role: "textbox",
-    "aria-multiline": "true",
-    spellcheck: "false",
-  });
-  const intro = el("p");
-  intro.append(
-    "Paste (Ctrl + V) below an existing table copied (Ctrl + C) from a ",
-    el("em", { text: "spreadsheet" }),
-    " (e.g. Microsoft Excel), a ",
-    el("em", { text: "text document" }),
-    ", a ",
-    el("em", { text: "Markdown / HTML" }),
-    " code, or even a ",
-    el("em", { text: "website" }),
-    ".",
-  );
-  const body = el("div", { class: "tg-paste-inner" }, intro, box);
-  const { dialog, close } = openDialog({
-    title: "Paste table data",
-    body,
-    bodyClass: "tg-paste-body",
-  });
-  const importBtn = dialogButton("Import", true, () => {
-    const rows = parseDelimited(box.innerText);
-    if (!rows.length) return say("There is nothing to import", true);
-    close();
-    applyParsed(rows);
-    say(`Imported ${rows.length} rows`);
-  });
-  dialog.append(dialogFoot(dialogButton("Cancel", false, close), importBtn));
-  box.focus();
-}
-
-function importLatexDialog() {
-  const box = el("textarea", {
-    class: "tg-dialog-text",
-    cols: "80",
-    rows: "10",
-    spellcheck: "false",
-  });
-  const intro = el("p");
-  intro.append(
-    "Paste (Ctrl + V) the code of a LaTeX table below: a ",
-    el("code", { text: "tabular" }),
-    ", ",
-    el("code", { text: "tabularx" }),
-    " or ",
-    el("code", { text: "longtable" }),
-    ", alone or in a whole document.",
-  );
-  const body = el(
-    "div",
-    {},
-    intro,
-    el("p", {
-      text: "The table's text, merged cells, rules, colours, column widths and caption are read. Other LaTeX commands in cells are kept as code.",
-    }),
-    el("p", {
-      class: "tg-muted",
-      text: "Tip: you can also paste the code straight into the table, without this dialog.",
-    }),
-    box,
-  );
-  const { dialog, close } = openDialog({ title: "Import LaTeX code", body });
-  const importBtn = dialogButton("Import", true, () => {
-    if (!box.value.trim()) return say("Paste some LaTeX first", true);
-    close();
-    const parsed = parseLatexTable(box.value);
-    applyParsed(parsed.rows, parsed);
-    say(`Imported ${parsed.rows.length} rows`);
-  });
-  dialog.append(dialogFoot(dialogButton("Cancel", false, close), importBtn));
-}
-
-function showHelp() {
-  const rows = [
-    [
-      [key("Enter"), " or double-click"],
-      "Edit the cell (typing replaces its text)",
-    ],
-    [[key("Esc")], "End the edit"],
-    [
-      [key("Tab"), ", arrow keys"],
-      `Move to another cell (${key("Tab").textContent} in the last cell adds a row)`,
-    ],
-    [[key("Shift"), "+arrow keys, or drag"], "Select cells"],
-    [[key("Ctrl"), "+click"], "Add a cell to the selection"],
-    [[key("Ctrl"), "+", key("A")], "Select all cells"],
-    [[key("Ctrl"), "+", key("C"), ", ", key("X"), ", ", key("V")], "Copy, cut, paste (also to and from spreadsheets)"],
-    [[key("Ctrl"), "+", key("Shift"), "+", key("V")], "Paste text and choose how it splits into cells"],
-    [[key("Delete")], "Clear the cells"],
-    [[key("Ctrl"), "+", key("Z"), ", ", key("Y")], "Undo, redo"],
-    [[key("Ctrl"), "+", key("B"), ", ", key("I"), ", ", key("U")], "Bold, italic, underline"],
-    [[key("Ctrl"), "+", key("L"), ", ", key("E"), ", ", key("R")], "Align left, center, right"],
-    [[key("Esc"), " in border editing"], "End border editing"],
-  ];
-
-  const table_ = el("table", { class: "tg-shortcuts" });
-  for (const [keys, text] of rows) {
-    table_.append(
-      el(
-        "tr",
-        {},
-        el("th", { scope: "row" }, ...keys),
-        el("td", { text }),
-      ),
-    );
-  }
-
-  const body = el(
-    "div",
-    {},
-    table_,
-    el(
-      "p",
-      { class: "tg-muted" },
-      "On a Mac, the key shortcuts work with ",
-      key("Cmd"),
-      " as well as ",
-      key("Ctrl"),
-      ".",
-    ),
-  );
-  const { dialog, close } = openDialog({ title: "Quick help", body });
-  dialog.append(dialogFoot(dialogButton("Close", false, close)));
-}
-
-function key(label) {
-  return el("kbd", { text: label });
-}
-
-function openExternal(path) {
-  const url = path.startsWith("http") ? path : `https://www.tablesgenerator.com${path}`;
-  fetch("/api/desktop/open-url", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
-  })
-    .then((response) => response.json())
-    .then((result) => {
-      if (!result?.ok) say("The page could not be opened", true);
-    })
-    .catch(() => say("The page could not be opened", true));
-}
 
 // ------------------------------------------------------------- grid events
 
@@ -3196,7 +2386,7 @@ const ACTIONS = {
   overleaf: openOverleaf,
   insert: insertCode,
   example: loadExample,
-  "import-csv": importFileDialog,
+  "import-csv": dialogs.importFile,
 };
 
 function openPalette(button, kind) {
@@ -3374,7 +2564,7 @@ const optionsPanel = options.panel;
 
 // ------------------------------------------------------------------ shell
 
-const { guide } = createGuide({ el, openExternal });
+const { guide } = createGuide({ el });
 
 const page = el(
   "div",
