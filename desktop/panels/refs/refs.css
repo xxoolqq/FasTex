@@ -1,0 +1,9 @@
+/* The reference links page: a framed static page filling the window. */
+
+#fx-refs {
+  position: fixed;
+  inset: var(--fx-chrome-h) 0 0 0;
+  z-index: 55;
+  background: #f5f7fa;
+}
+#fx-refs iframe { display: block; width: 100%; height: 100%; border: 0; }

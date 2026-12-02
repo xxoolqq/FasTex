@@ -2,7 +2,7 @@
 // plus the options that shape the generated code.
 //
 // Free of DOM so the generator can be exercised on its own:
-//   node -e "import('./latex_tables/table-model.js').then(m => console.log(m.toLatex(m.createModel(2,2), {})))"
+//   node -e "import('./desktop/panels/tables/table-model.js').then(m => console.log(m.toLatex(m.createModel(2,2), {})))"
 
 /** A cell hidden behind a neighbour's span. */
 const COL = "col";

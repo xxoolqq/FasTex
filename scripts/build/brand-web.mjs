@@ -20,51 +20,42 @@ const WEB = path.resolve(project, i >= 0 ? process.argv[i + 1] : "web");
 
 await fs.mkdir(WEB, { recursive: true });
 
-// The shell's own files first: they are what `include_dir!` embeds, so they
-// must be in place even when the page itself has not been mirrored yet.
+// Files of the shell's older layouts (one flat desktop/ directory, then a
+// single resources/ page). A rebuilt web/ would otherwise serve both copies.
+for (const stale of [
+  "app-tabs.js",
+  "mathlive-tab.js",
+  "shell.css",
+  "shell.html",
+  "menus.json",
+  "latex_tables",
+  "resources",
+]) {
+  await fs.rm(path.join(WEB, stale), { recursive: true, force: true });
+}
+
+// The shell's own files: what `include_dir!` embeds, so they must be in
+// place even when the page itself has not been mirrored yet. Each part of the
+// shell keeps its source layout under web/ (chrome/, panels/, shared/), so a
+// module's relative imports and asset paths hold in both.
 await fs.copyFile(
-  path.join(project, "desktop/fastex-logo.png"),
+  path.join(project, "desktop/brand/fastex-logo.png"),
   path.join(WEB, "fastex-logo.png"),
 );
 await fs.copyFile(
-  path.join(project, "desktop/fastex-icon.png"),
+  path.join(project, "desktop/brand/fastex-icon.png"),
   path.join(WEB, "fastex-icon.png"),
 );
-for (const name of ["app-tabs.js", "mathlive-tab.js", "shell.css", "menus.json"]) {
-  await fs.copyFile(path.join(project, "desktop", name), path.join(WEB, name));
+for (const dir of ["chrome", "panels", "shared"]) {
+  const from = path.join(project, "desktop", dir);
+  const to = path.join(WEB, dir);
+  await fs.rm(to, { recursive: true, force: true });
+  await fs.cp(from, to, { recursive: true });
 }
 
-// Static pages of the shell (`desktop/pages/`), served under `resources/` by
-// the local server: the reference links page the 参考资源 tab shows.
-await fs.mkdir(path.join(WEB, "resources"), { recursive: true });
-await fs.copyFile(
-  path.join(project, "desktop/pages/useful.html"),
-  path.join(WEB, "resources/useful.html"),
-);
-await fs.mkdir(path.join(WEB, "latex_tables"), { recursive: true });
-for (const name of [
-  "table-model.js",
-  "latex-tables.js",
-  "latex-tables.css",
-  "xlsx-import.js",
-  "parse.js",
-  "number-format.js",
-  "highlight.js",
-  "guide.js",
-]) {
-  await fs.copyFile(
-    path.join(project, "latex_tables", name),
-    path.join(WEB, "latex_tables", name),
-  );
-}
-
-// The table designer's icon font and sprites, plus the class names that map
-// each icon to its glyph. `latex_tables/assets/` is the source of truth.
-const assets = path.join(project, "latex_tables/assets");
-const webAssets = path.join(WEB, "latex_tables/assets");
-await fs.rm(webAssets, { recursive: true, force: true });
-await fs.cp(assets, webAssets, { recursive: true });
-
+// The table designer's icon font and sprites are copied with its panel; only
+// the class names that map each icon to its glyph are generated here.
+const assets = path.join(project, "desktop/panels/tables/assets");
 const glyphs = JSON.parse(await fs.readFile(path.join(assets, "icon-glyphs.json"), "utf8"));
 const iconCss = [
   "@font-face{font-family:FA;src:url('assets/fonts/fontawesome-webfont.woff') format('woff');font-weight:400;font-style:normal}",
@@ -73,7 +64,7 @@ const iconCss = [
     ([name, code]) => `.fa-${name}:before{content:"\\${code}"}`,
   ),
 ].join("\n");
-await fs.writeFile(path.join(WEB, "latex_tables/icons.css"), `${iconCss}\n`);
+await fs.writeFile(path.join(WEB, "panels/tables/icons.css"), `${iconCss}\n`);
 
 const index = path.join(WEB, "index.html");
 if (!(await fs.access(index).then(() => true, () => false))) {
@@ -151,19 +142,25 @@ function block(name, inner, anchor) {
 // The window has no native chrome: the page draws the title bar (menus, page
 // tabs, window buttons) in the top strip, and the app starts below it. The
 // panels are overlays: the editor stays mounted underneath and keeps its PDF
-// canvas. The shell's stylesheet and markup are plain files (desktop/shell.*),
-// copied into web/ above, so they are edited with a real editor.
-const head = `<link rel="stylesheet" href="latex_tables/icons.css">
-<link rel="stylesheet" href="latex_tables/latex-tables.css">
-<link rel="stylesheet" href="shell.css">`;
+// canvas. Each part of the shell brings its own stylesheet and markup
+// (desktop/chrome/, desktop/panels/, desktop/shared/), copied into web/ above.
+const head = `<link rel="stylesheet" href="chrome/chrome.css">
+<link rel="stylesheet" href="shared/ui.css">
+<link rel="stylesheet" href="panels/tables/icons.css">
+<link rel="stylesheet" href="panels/tables/latex-tables.css">
+<link rel="stylesheet" href="panels/mathlive/mathlive.css">
+<link rel="stylesheet" href="panels/refs/refs.css">`;
 html = block("head", head, "</head>");
 
-const shell = await fs.readFile(path.join(project, "desktop/shell.html"), "utf8");
+const shell = await fs.readFile(path.join(project, "desktop/chrome/chrome.html"), "utf8");
 html = block("shell", shell.trim(), "</body>");
 
-const scripts = `<script type="module" src="app-tabs.js"></script>
-<script type="module" src="mathlive-tab.js"></script>
-<script type="module" src="latex_tables/latex-tables.js"></script>`;
+// The title bar first (it defines window.fastexTabs), then each page, which
+// registers itself with it.
+const scripts = `<script type="module" src="chrome/tabs.js"></script>
+<script type="module" src="panels/tables/latex-tables.js"></script>
+<script type="module" src="panels/mathlive/mathlive.js"></script>
+<script type="module" src="panels/refs/refs.js"></script>`;
 html = block("scripts", scripts, "</body>");
 
 await fs.writeFile(index, html);

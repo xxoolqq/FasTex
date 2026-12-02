@@ -1,0 +1,11 @@
+<!-- FasTex's title bar. Injected before </body> by scripts/build/brand-web.mjs
+     (styled by chrome/chrome.css, driven by chrome/tabs.js). Menus, page
+     tabs and window buttons are filled in by script; each page's panel is
+     built by its own module under desktop/panels/. -->
+<div id="fx-chrome" role="banner">
+  <div class="fx-menus" id="fx-menus" role="menubar" aria-label="主菜单"></div>
+  <nav id="fxtabs" role="tablist" aria-label="页面"></nav>
+  <div class="fx-title-grip"></div>
+  <div class="fx-win" id="fx-win"></div>
+</div>
+<div id="fx-toast" role="status" aria-live="polite" hidden></div>

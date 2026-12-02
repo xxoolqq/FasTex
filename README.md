@@ -21,18 +21,22 @@ src-tauri/              Tauri 2 Rust 外壳
     desktop.rs            菜单回调、窗口按钮、open-url、Overleaf 转发、LSP 信息
     store_api.rs          项目存储的 KeyValue 接口
     save.rs               另存为 .tex / ZIP / PDF 的原生对话框
-  src/menu.rs           标题栏菜单动作（与 desktop/menus.json 由 build.rs 对齐校验）
+  src/menu.rs           标题栏菜单动作（与 desktop/chrome/menus.json 由 build.rs 对齐校验）
   src/import.rs         打开文件夹 / .tex 文件为一个项目
   src/store.rs          项目/版本 → Documents\FasTex 的磁盘存储
   src/lsp.rs            texlab 子进程、LSP 帧解析、WebSocket 桥
   build.rs             构建时校验菜单定义与处理器一一对应
   resources/            texlab 的 GPL / 第三方声明（随安装包分发）
   tauri.conf.json       窗口、图标、NSIS、WebView2 bootstrapper
-desktop/web-platform.ts 桌面版平台适配：项目走磁盘，缓存仍走 IndexedDB
-desktop/lsp.ts          CodeMirror 6 的 texlab 客户端（诊断/补全/F12）
-desktop/fastex-logo.png FasTex 页面 logo；desktop/fastex-icon.png 为应用图标母图
-desktop/shell.html     标题栏与面板的 HTML；desktop/shell.css 是它的样式；menus.json 定义菜单
-desktop/pages/         桌面壳自带的静态页面（useful.html：参考资源页），打包时复制到 web/resources/
+desktop/               桌面壳：窗口、页面、共享代码、上游补丁
+  chrome/                标题栏：chrome.html、chrome.css、tabs.js（菜单与页签）、menus.json
+  panels/                每个页面一个目录，自建容器并注册到页签栏
+    tables/                  LaTeX 表格设计器（生成器、解析、选项、说明板块、样式、图标）
+    mathlive/                MathLive 公式编辑页
+    refs/                    参考资源页（useful.html）
+  shared/                跨页共用：toast.js（提示条）、bridge.js（打开链接/插入编辑器）、ui.css
+  patches/               打进上游源码的补丁：web-platform.ts（磁盘项目）、lsp.ts、editor-*.txt、main-bridge.txt
+  brand/                 素材：fastex-logo.png（页面 logo）、fastex-icon.png（应用图标母图）
 docs/                  过程文档（不属于构建）
 ui/                     占位前端（实际页面来自 web/）
 web/                    组装好的 demo 构建（生成，不提交）
@@ -46,7 +50,7 @@ scripts/                构建与工具脚本，按用途分三组
     sync-upstream.ps1     下载两个上游仓库的快照
   build/                生成 web/ 与发布产物
     build-ui.mjs          把 desktop 的适配层打进 web/dist/web.js
-    brand-web.mjs         注入 FasTex 品牌与桌面壳（desktop/shell.*、menus.json）
+    brand-web.mjs         注入 FasTex 品牌与桌面壳（desktop/chrome/、desktop/panels/、desktop/shared/）
     vendor-mathlive.mjs   把 MathLive 拷进 web/vendor/mathlive/
     build-web-wsl.sh      在 WSL/Linux 从源码构建 build/web
     release.mjs           组装 dist/（exe、安装包、便携 zip、SHA256SUMS）
@@ -85,7 +89,7 @@ npm run build
 # 离线/镜像：$env:FASTEX_TEXLAB="C:\path\to\texlab.exe"; npm run fetch:texlab
 
 # 改了 desktop/fastex-icon.png 时，重新生成 src-tauri/icons
-# npx tauri icon desktop/fastex-icon.png
+# npx tauri icon desktop/brand/fastex-icon.png
 ```
 
 产物：
@@ -113,20 +117,21 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9334"
 node scripts/check/verify-app.mjs 9334
 ```
 
-检查项（默认只读，共 19 项）：
+检查项（默认只读，共 22 项）：
 
-- 标题栏与编辑器已挂载；七个菜单及每项与 `desktop/menus.json` 完全一致
-- `/api/` 只服务页面自身：带本次运行的 cookie 得 200，去掉 cookie 得 403
+- 标题栏与编辑器已挂载；七个菜单及每项与 `desktop/chrome/menus.json` 完全一致
+- `/api/` 只服务页面自身：页面自己的请求得 200，带别的站点 `Origin` 的请求得 403
 - 表格设计器的三个拆分模块：CSV（含引号内逗号）、LaTeX 回读、列格式、数字格式、代码高亮
-- 表格页签：3×3 网格、输出选项面板、说明板块 8 节
-- 参考资源页签：`resources/useful.html` 载入 27 张卡片
+- 表格页签：3×3 网格、输出选项面板、说明板块 8 节；选项面板改 Booktabs 会重写规则、折叠时给出摘要
+- 每个页签由各自的模块注册（标题栏不列举页面）
+- 参考资源页签：`panels/refs/useful.html` 载入 27 张卡片
 - 无未捕获异常
 
 加 `--typeset` 还会插入一个标记词并核对 `frame.text`（会改动当前文档，默认不跑）。
 
 ## 菜单栏
 
-标题栏菜单由页面绘制（`desktop/menus.json` 是唯一定义，`src-tauri/build.rs` 校验它和 `src/menu.rs` 一一对应）：
+标题栏菜单由页面绘制（`desktop/chrome/menus.json` 是唯一定义，`src-tauri/build.rs` 校验它和 `src/menu.rs` 一一对应）：
 
 | 菜单 | 项目 | 功能 |
 |---|---|---|
@@ -141,7 +146,7 @@ node scripts/check/verify-app.mjs 9334
 | | 重新加载界面 | 刷新 WebView |
 | | LaTeX 智能提示（texlab） | 开关语言服务；设置保存在偏好里 |
 | | 清除宏包缓存… | 清空 IndexedDB 的 Shelf/core 缓存 |
-| | 参考资源 | 打开“参考资源”页签（内置的 `desktop/pages/useful.html`：常用 LaTeX 网址收藏，链接用默认浏览器打开） |
+| | 参考资源 | 打开“参考资源”页签（内置的 `desktop/panels/refs/useful.html`：常用 LaTeX 网址收藏，链接用默认浏览器打开） |
 | **公式** | 插入行内公式 / 行间公式 / equation 环境 / 分式 / 根式 | 在 CodeMirror 光标处插入对应 LaTeX |
 | **MathLive** | 打开公式编辑器 | 切到 MathLive 标签页（见下） |
 | **帮助** | 偏好设置… | 选择“新建文档的默认保存地址”，现有项目会一起移动过去 |
@@ -149,7 +154,7 @@ node scripts/check/verify-app.mjs 9334
 
 - 菜单是 Rust 侧的 `tauri::menu` 原生菜单；
 - 页面侧通过 `window.phitexDesktop` 暴露 `newProject` / `save` / `openProject` / `insert` / `clearCache`；
-- `scripts/build/build-ui.mjs` 会把 `desktop/main-bridge.txt` 和 `desktop/editor-insert.txt` 插入上游源码，所以 `npm run sync` 后重新构建不会丢菜单桥。
+- `scripts/build/build-ui.mjs` 会把 `desktop/patches/main-bridge.txt` 和 `desktop/patches/editor-insert.txt` 插入上游源码，所以 `npm run sync` 后重新构建不会丢菜单桥。
 
 ## 标签页与 MathLive 公式编辑器
 
@@ -160,7 +165,7 @@ node scripts/check/verify-app.mjs 9334
 - 「插入到光标处」（或 `Ctrl+Enter`）把 LaTeX 插到 CodeMirror 上次的光标位置，并自动切回编辑器看排版结果；
 - 「复制 LaTeX」把公式复制到剪贴板。
 
-实现位置：`scripts/build/vendor-mathlive.mjs` 负责拷贝资源，`desktop/mathlive-tab.js` 是标签与公式编辑器逻辑（`scripts/build/brand-web.mjs` 会把它和标签栏样式注入 `web/index.html`）。
+实现位置：`scripts/build/vendor-mathlive.mjs` 负责拷贝资源，`desktop/panels/mathlive/mathlive.js` 是公式编辑页（`scripts/build/brand-web.mjs` 会把它和标签栏样式注入 `web/index.html`）。
 
 ## LaTeX 表格设计器
 
@@ -174,9 +179,20 @@ node scripts/check/verify-app.mjs 9334
 - 输出选项：表格样式（标准 / booktabs / 无边框）、标题位置、居中、landscape、跨双栏、字号、行高、列间距、完整文档、转义特殊字符、代码排版；
 - 输出区可复制，或插入到编辑器光标处；也可导出 `table.tex`。
 
-源码在 `latex_tables/`：`table-model.js` 是纯函数生成器（可单独 `node --test` 式调用），`latex-tables.js` 是界面（网格、选区、动作），`parse.js` 是 CSV/LaTeX 解析，`number-format.js` 是数字格式，`highlight.js` 是代码高亮，`guide.js` 是说明板块，`latex-tables.css` 是样式，`assets/` 放图标字体与精灵。
+源码在 `desktop/panels/tables/`，按职责分文件：
 
-图标来自 <https://www.tablesgenerator.com> 使用的 Font Awesome 3.2.1 webfont（SIL OFL 1.1），以及同站的两个 SVG 精灵（合并/拆分单元格）。`scripts/build/brand-web.mjs` 会把 `latex_tables/` 与 `assets/` 复制进 `web/`，并按 `assets/icon-glyphs.json` 生成 `icons.css`。
+| 文件 | 职责 |
+|---|---|
+| `table-model.js` | 纯函数生成器（可单独 `node --test` 式调用） |
+| `latex-tables.js` | 页面：网格、选区、编辑、动作、菜单、对话框、文件读写 |
+| `options.js` | 输出选项面板（`createOptions({el, opts, model, ownerCell, record, render, updateCode})`） |
+| `parse.js` | CSV / LaTeX 回读 |
+| `number-format.js` | 数字格式 |
+| `highlight.js` | 代码高亮 |
+| `guide.js` | 说明板块（`createGuide({el, openExternal})`） |
+| `latex-tables.css`、`assets/` | 样式、图标字体与精灵 |
+
+图标来自 <https://www.tablesgenerator.com> 使用的 Font Awesome 3.2.1 webfont（SIL OFL 1.1），以及同站的两个 SVG 精灵（合并/拆分单元格）。`scripts/build/brand-web.mjs` 会把 `desktop/panels/tables/` 整个复制进 `web/panels/tables/`，并按 `assets/icon-glyphs.json` 生成 `icons.css`。
 
 ## LaTeX 语言服务（texlab）
 
@@ -253,7 +269,7 @@ CI 的 `web` job 在构建引擎前会自动应用该 patch。0.2.1 的 `web` �
 - 宏包缓存、core 状态仍在 IndexedDB（`%LOCALAPPDATA%\org.fastex.desktop`），清 WebView2 数据只丢缓存，不丢项目；
 - 旧的 IndexedDB 项目**不会自动迁移**；需要的话先在旧版本导出 ZIP，再导入。
 
-实现方式：`desktop/web-platform.ts` 只替换 `platform().kv` 中 `web.projects` / `web.versions` 两处，`store.ts` 和 demo UI 不改；Rust 的 `store.rs` 通过本地 `/api/store` 读写磁盘。
+实现方式：`desktop/patches/web-platform.ts` 只替换 `platform().kv` 中 `web.projects` / `web.versions` 两处，`store.ts` 和 demo UI 不改；Rust 的 `store.rs` 通过本地 `/api/store` 读写磁盘。
 
 ## 持续跟进上游
 

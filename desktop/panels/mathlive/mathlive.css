@@ -1,0 +1,48 @@
+/* The MathLive page: the formula field, the buttons and the LaTeX preview. */
+
+#fx-mathlive {
+  position: fixed;
+  inset: var(--fx-chrome-h) 0 0 0;
+  z-index: 55;
+  overflow: auto;
+  background: var(--bg);
+}
+.fx-wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 28px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fx-title { margin: 0; font-size: 15px; font-weight: 600; }
+.fx-sub { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.fx-card { border: 1px solid var(--line); border-radius: 10px; padding: 18px; background: var(--bg); }
+.fx-field { display: block; width: 100%; min-height: 74px; font-size: 26px; border-radius: 8px; }
+.fx-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fx-btn {
+  all: unset;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: pointer;
+}
+.fx-btn:hover { border-color: var(--muted); }
+.fx-btn:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+.fx-btn.go { background: var(--fg); border-color: var(--fg); }
+.fx-btn.go span { color: var(--bg); }
+.fx-out {
+  margin: 0;
+  padding: 12px 14px;
+  min-height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.06);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--fg);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.fx-note { color: var(--faint); font-size: 11px; }

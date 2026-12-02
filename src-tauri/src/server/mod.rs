@@ -9,8 +9,9 @@
 //! The API routes live in submodules: `desktop.rs` (the shell's menu, window
 //! and link actions), the project store's CRUD in `store_api.rs`, and the save
 //! dialogs in `save.rs`. Every `/api/` request must come from the page
-//! itself: it carries a per-run cookie the server sets on `index.html`, and
-//! a request whose `Origin` is another site is refused (`Guard`).
+//! itself: another site's page is refused by its `Origin`, and the page is
+//! recognised by a per-run cookie the server sets on `index.html` (or, until
+//! that cookie is stored, by the browser's `Sec-Fetch-Site: same-origin`).
 
 mod desktop;
 mod save;
@@ -85,13 +86,24 @@ impl Guard {
                 return false;
             }
         }
+        // The cookie the page was given, or the browser's own word that the
+        // request comes from this page (a header another site's script cannot
+        // set). The second covers the moment before the cookie is stored.
         let wanted = format!("fastex_token={}", self.token);
-        request
+        let cookie = request
             .headers()
             .iter()
             .find(|h| h.field.equiv("Cookie"))
             .and_then(|h| h.value.as_str().split(';').find(|c| c.trim() == wanted))
-            .is_some()
+            .is_some();
+        if cookie {
+            return true;
+        }
+        request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv("Sec-Fetch-Site"))
+            .is_some_and(|h| h.value.as_str().trim() == "same-origin")
     }
 }
 

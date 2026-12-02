@@ -1,0 +1,17 @@
+/* Shared by the shell and every page: the toast. */
+
+/* ---------------------------------------------------------------- toast */
+#fx-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 70;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 12px;
+}
+#fx-toast.bad { background: #b3261e; color: #fff; }
+#fx-toast[hidden] { display: none; }

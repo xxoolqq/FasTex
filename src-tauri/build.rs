@@ -1,6 +1,6 @@
 //! Build-time checks for the desktop shell.
 //!
-//! The menus are defined once, in `desktop/menus.json` (the page draws them),
+//! The menus are defined once, in `desktop/chrome/menus.json` (the page draws them),
 //! and handled in `src/menu.rs`. Nothing in Rust ties the two together by
 //! type, so this script does: a menu item without an arm, or an arm without
 //! a menu item, fails the build instead of becoming a dead entry or an
@@ -15,7 +15,7 @@ fn main() {
 
     let manifest = env::var("CARGO_MANIFEST_DIR").unwrap();
     let manifest = Path::new(&manifest);
-    let menus_path = manifest.join("../desktop/menus.json");
+    let menus_path = manifest.join("../desktop/chrome/menus.json");
     let menu_rs_path = manifest.join("src/menu.rs");
     println!("cargo:rerun-if-changed={}", menus_path.display());
     println!("cargo:rerun-if-changed={}", menu_rs_path.display());
@@ -45,14 +45,14 @@ fn main() {
     for id in &defined {
         if !handled.contains(id) {
             problems.push(format!(
-                "menu item \"{id}\" is in desktop/menus.json but has no arm in src/menu.rs"
+                "menu item \"{id}\" is in desktop/chrome/menus.json but has no arm in src/menu.rs"
             ));
         }
     }
     for id in &handled {
         if !defined.contains(id) {
             problems.push(format!(
-                "menu arm \"{id}\" in src/menu.rs has no item in desktop/menus.json"
+                "menu arm \"{id}\" in src/menu.rs has no item in desktop/chrome/menus.json"
             ));
         }
     }

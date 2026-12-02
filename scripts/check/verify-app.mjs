@@ -77,7 +77,7 @@ const { promises: fs } = await import("node:fs");
 const path = await import("node:path");
 const { fileURLToPath } = await import("node:url");
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const spec = JSON.parse(await fs.readFile(path.join(project, "desktop/menus.json"), "utf8"));
+const spec = JSON.parse(await fs.readFile(path.join(project, "desktop/chrome/menus.json"), "utf8"));
 const labels = spec.menus.map((menu) => menu.label);
 const drawn = await ev(`JSON.stringify([...document.querySelectorAll(".fx-menu-btn")].map((b) => b.textContent))`);
 check("menus: drawn as menus.json", drawn === JSON.stringify(labels), { drawn: JSON.parse(drawn ?? "[]"), want: labels });
@@ -97,17 +97,34 @@ for (const menu of spec.menus) {
   check(`menu “${menu.label}”: items`, JSON.stringify(parsed) === JSON.stringify(want), { got: parsed, want });
 }
 
-// The API only answers the page itself.
-const withCookie = await ev(`fetch("/api/desktop/menu-state").then((r) => r.status)`);
-const noCookie = await ev(`fetch("/api/desktop/menu-state", { credentials: "omit" }).then((r) => r.status)`);
-check("api: the page's own request is served", withCookie === 200, withCookie);
-check("api: a request without the run's cookie is refused", noCookie === 403, noCookie);
+// Every page registered its tab, in load order (the panels load after the
+// bar, and MathLive's bundle is large, so this waits).
+let tabs = "[]";
+for (let i = 0; i < 60 && JSON.parse(tabs).length < 4; i++) {
+  tabs = await ev(`JSON.stringify([...document.querySelectorAll(".fx-tab-label")].map((l) => l.textContent))`);
+  if (JSON.parse(tabs ?? "[]").length >= 4) break;
+  await sleep(500);
+}
+check(
+  "tabs: the editor and every page register themselves",
+  tabs === JSON.stringify(["编辑器", "表格", "MathLive 公式", "参考资源"]),
+  JSON.parse(tabs ?? "[]"),
+);
+
+// The API answers the page itself, and refuses another site's page: the
+// request below carries the Origin a browser would put on a cross-site POST.
+const served = await ev(`fetch("/api/desktop/menu-state").then((r) => r.status)`);
+const foreign = await fetch(`http://127.0.0.1:17817/api/desktop/menu-state`, {
+  headers: { Origin: "https://evil.example" },
+}).then((r) => r.status);
+check("api: the page's own request is served", served === 200, served);
+check("api: another site's request is refused", foreign === 403, foreign);
 
 // The table designer's split modules, exercised through the page.
 const modules = await ev(`(async () => {
-  const parse = await import("/latex_tables/parse.js");
-  const num = await import("/latex_tables/number-format.js");
-  const hl = await import("/latex_tables/highlight.js");
+  const parse = await import("/panels/tables/parse.js");
+  const num = await import("/panels/tables/number-format.js");
+  const hl = await import("/panels/tables/highlight.js");
   const latex = "\\\\begin{tabular}{|l|c|}\\\\hline a & b \\\\\\\\ c & d \\\\\\\\ \\\\hline \\\\end{tabular}";
   const parsed = parse.parseLatexTable(latex);
   return {
@@ -158,9 +175,39 @@ check(
   designer,
 );
 
+// The options panel's own module: picking Booktabs rewrites the rules, and
+// the header folds the panel and, folded, lists what is not at its default.
+const opts = await ev(`(async () => {
+  const pick = (value) => document.querySelector('.tg-output input[name="tg-opt-style"][value="' + value + '"]');
+  if (!pick("booktabs")) return { error: "no booktabs choice" };
+  pick("booktabs").click();
+  await new Promise((r) => setTimeout(r, 120));
+  const code = document.querySelector(".tg-code-src")?.textContent ?? "";
+  document.querySelector(".tg-output .tg-output-toggle")?.click();
+  await new Promise((r) => setTimeout(r, 120));
+  const panel = document.querySelector(".tg-output");
+  const folded = { collapsed: panel?.classList.contains("collapsed") === true, summary: panel?.querySelector(".tg-output-summary")?.textContent ?? "" };
+  document.querySelector(".tg-output .tg-output-toggle")?.click();
+  // Back to the default so the designer is left as it was found.
+  pick("standard")?.click();
+  await new Promise((r) => setTimeout(r, 120));
+  return { toprule: code.includes("\\\\toprule"), ...folded };
+})()`);
+check("tables options: Booktabs rewrites the rules", opts?.toprule === true, opts);
+check(
+  "tables options: the header folds and summarises",
+  opts?.collapsed === true && /booktabs/.test(opts?.summary ?? ""),
+  opts,
+);
+
 const refs = await ev(`(async () => {
   window.fastexTabs.show("refs");
-  const frame = document.querySelector("#fx-refs iframe");
+  let frame = null;
+  for (let i = 0; i < 60 && !frame; i++) {
+    frame = document.querySelector("#fx-refs iframe");
+    if (!frame) await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!frame) return { src: null, cards: 0, groups: 0 };
   for (let i = 0; i < 60 && !frame.contentDocument?.querySelector(".card"); i++) await new Promise((r) => setTimeout(r, 100));
   const doc = frame.contentDocument;
   const out = { src: frame.getAttribute("src"), cards: doc?.querySelectorAll(".card").length ?? 0, groups: doc?.querySelectorAll(".group-title").length ?? 0 };
@@ -169,7 +216,7 @@ const refs = await ev(`(async () => {
 })()`);
 check(
   "reference tab: the bundled page loads",
-  refs?.src === "resources/useful.html" && refs?.cards === 27 && refs?.groups === 7,
+  refs?.src === "panels/refs/useful.html" && refs?.cards === 27 && refs?.groups === 7,
   refs,
 );
 

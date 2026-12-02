@@ -5,31 +5,74 @@
 // to the Rust side through `/api/desktop/menu`, and the window buttons and
 // dragging through `/api/desktop/window/*`.
 //
-// The editor (`#app`) stays mounted the whole time; every other tab is an
-// overlay panel, so switching costs neither a rebuild of the editor nor a
-// re-measure of its PDF canvas.
+// This file knows the editor page and the tab bar, not which other pages
+// exist: each panel module (desktop/panels/*) builds its own container and
+// registers it with `addTab`. The editor (`#app`) stays mounted the whole
+// time; every registered page is an overlay panel, so switching costs neither
+// a rebuild of the editor nor a re-measure of its PDF canvas.
 
 const chrome = document.getElementById("fx-chrome");
 const menuBar = document.getElementById("fx-menus");
 const bar = document.getElementById("fxtabs");
 const winBox = document.getElementById("fx-win");
 
-const TABS = [
-  { id: "editor", label: "编辑器", panel: "app", closable: false },
-  { id: "tables", label: "表格", panel: "fx-tables", closable: true },
-  { id: "mathlive", label: "MathLive 公式", panel: "fx-mathlive", closable: true },
-  { id: "refs", label: "参考资源", panel: "fx-refs", closable: true },
-];
+const editor = {
+  id: "editor",
+  label: "编辑器",
+  panel: document.getElementById("app"),
+  closable: false,
+};
 
+const TABS = [editor];
 const hooks = new Map();
-const openTabs = new Set(TABS.map((tab) => tab.id));
+const openTabs = new Set(["editor"]);
 let at = "editor";
+/** A page asked for before its panel registered (a menu click at startup). */
+let pending = null;
+
+/**
+ * Adds a page to the bar: `{ id, label, panel, closable?, onShow? }`, where
+ * `panel` is the element to show and `onShow` runs each time it is opened.
+ */
+function addTab({ id, label, panel, closable = true, onShow }) {
+  const had = TABS.find((tab) => tab.id === id);
+  if (had) return had;
+  const tab = { id, label, panel, closable };
+  TABS.push(tab);
+  openTabs.add(id);
+  if (onShow) hooks.set(id, onShow);
+  renderTabs();
+  if (pending === id) {
+    pending = null;
+    show(id);
+  }
+  return tab;
+}
+
+// The tab API exists before anything is awaited: the panel modules load next
+// and call `add` as they run.
+window.fastexTabs = {
+  show,
+  close: closeTab,
+  add: addTab,
+  onShow(id, callback) {
+    hooks.set(id, callback);
+  },
+  get current() {
+    return at;
+  },
+};
 
 // ------------------------------------------------------------------- menus
 
 // Every menu and item is defined once, in menus.json (copied beside this
 // file): the Rust side's handlers are checked against it at compile time.
-const MENUS = (await (await fetch("menus.json", { cache: "no-store" })).json()).menus;
+let MENUS = null;
+
+async function menus() {
+  MENUS ??= (await (await fetch("chrome/menus.json", { cache: "no-store" })).json()).menus;
+  return MENUS;
+}
 
 let menuState = { lsp: false };
 let activePop = null;
@@ -102,7 +145,7 @@ async function refreshMenuState() {
   }
 }
 
-for (const menu of MENUS) {
+for (const menu of (await menus())) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "fx-menu-btn";
@@ -176,14 +219,20 @@ function renderTabs() {
 
 function show(id) {
   const tab = TABS.find((entry) => entry.id === id);
-  if (!tab) return show("editor");
+  if (!tab) {
+    // A page whose module has not registered yet.
+    pending = id;
+    return;
+  }
 
   // Asking for a closed page opens it again (the menus use this).
   openTabs.add(id);
   at = id;
 
-  for (const panel of document.querySelectorAll(".fx-panel")) panel.hidden = true;
-  if (tab.panel !== "app") document.getElementById(tab.panel).hidden = false;
+  for (const entry of TABS) {
+    if (entry.panel !== editor.panel) entry.panel.hidden = true;
+  }
+  if (tab.panel !== editor.panel) tab.panel.hidden = false;
 
   renderTabs();
   hooks.get(id)?.();
@@ -192,8 +241,7 @@ function show(id) {
 function closeTab(id) {
   const tab = TABS.find((entry) => entry.id === id);
   if (!tab?.closable || !openTabs.has(id)) return;
-  const panel = document.getElementById(tab.panel);
-  if (panel) panel.hidden = true;
+  if (tab.panel !== editor.panel) tab.panel.hidden = true;
   openTabs.delete(id);
   if (at === id) show("editor");
   else renderTabs();
@@ -208,53 +256,6 @@ bar.addEventListener("keydown", (event) => {
   show(next);
   bar.querySelector(`[data-tab="${next}"]`)?.focus();
 });
-
-// ------------------------------------------------------ reference links page
-
-// `useful.html` is shipped with the app and shown in an iframe of the same
-// origin, so its links can be caught here: each goes to the default browser
-// instead of navigating the embedded page away.
-const refsFrame = document.querySelector("#fx-refs iframe");
-
-hooks.set("refs", () => {
-  // Loaded on first open, then kept: the page is static.
-  if (!refsFrame.getAttribute("src")) refsFrame.src = refsFrame.dataset.src;
-});
-
-refsFrame.addEventListener("load", () => {
-  refsFrame.contentDocument?.addEventListener("click", (event) => {
-    const link = event.target.closest?.("a[href]");
-    if (!link) return;
-    event.preventDefault();
-    openExternal(link.href);
-  });
-});
-
-async function openExternal(url) {
-  try {
-    const response = await fetch("/api/desktop/open-url", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
-    });
-    const result = await response.json();
-    if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
-  } catch (error) {
-    console.warn("FasTex: could not open", url, error);
-    say("The page could not be opened", true);
-  }
-}
-
-let toastTimer = 0;
-const toast = document.getElementById("fx-toast");
-
-function say(text, bad) {
-  toast.textContent = text;
-  toast.classList.toggle("bad", Boolean(bad));
-  toast.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toast.hidden = true), 2600);
-}
 
 // -------------------------------------------------------- window buttons
 
@@ -337,19 +338,6 @@ chrome.addEventListener("dblclick", (event) => {
     if (state) setMaximized(Boolean(state.maximized));
   });
 });
-
-// --------------------------------------------------------------- public API
-
-window.fastexTabs = {
-  show,
-  close: closeTab,
-  onShow(id, callback) {
-    hooks.set(id, callback);
-  },
-  get current() {
-    return at;
-  },
-};
 
 renderTabs();
 show("editor");

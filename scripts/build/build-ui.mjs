@@ -100,7 +100,7 @@ async function main() {
 
   // The one desktop patch: a platform that keeps caches in IndexedDB but
   // puts projects on disk through the Tauri /api/store endpoints.
-  const platform = path.join(project, "desktop/web-platform.ts");
+  const platform = path.join(project, "desktop/patches/web-platform.ts");
   await fs.copyFile(platform, path.join(FRONTENDS, "apps/web/src/platform.ts"));
 
   const mainTs = path.join(FRONTENDS, "apps/web/src/main.ts");
@@ -122,7 +122,7 @@ async function main() {
     if (!text.includes(anchor)) {
       throw new Error("main.ts: editor block not found for the desktop bridge");
     }
-    const bridge = (await fs.readFile(path.join(project, "desktop/main-bridge.txt"), "utf8")).trimEnd();
+    const bridge = (await fs.readFile(path.join(project, "desktop/patches/main-bridge.txt"), "utf8")).trimEnd();
     text = text.replace(anchor, `${anchor}\n\n${bridge}`);
     await fs.writeFile(mainTs, text);
   }
@@ -181,15 +181,15 @@ async function main() {
     if (!editorText.includes(anchor)) {
       throw new Error("editor.ts: show() anchor not found for editor.insert");
     }
-    const insert = (await fs.readFile(path.join(project, "desktop/editor-insert.txt"), "utf8")).trimEnd();
+    const insert = (await fs.readFile(path.join(project, "desktop/patches/editor-insert.txt"), "utf8")).trimEnd();
     editorText = editorText.replace(anchor, `${insert}\n\n${anchor}`);
     await fs.writeFile(editorTs, editorText);
   }
 
   // The desktop language service (texlab). Its CodeMirror extensions live
-  // in `desktop/lsp.ts`; the editor only gains a compartment + `setLsp`.
+  // in `desktop/patches/lsp.ts`; the editor only gains a compartment + `setLsp`.
   await fs.copyFile(
-    path.join(project, "desktop/lsp.ts"),
+    path.join(project, "desktop/patches/lsp.ts"),
     path.join(FRONTENDS, "apps/web/src/lsp.ts"),
   );
   if (!(await exists(path.join(FRONTENDS, "node_modules/@codemirror/lsp-client/package.json")))) {
@@ -201,7 +201,7 @@ async function main() {
     if (!editorText.includes(anchor)) {
       throw new Error("editor.ts: show() anchor not found for editor.setLsp");
     }
-    const patch = (await fs.readFile(path.join(project, "desktop/editor-lsp.txt"), "utf8")).trimEnd();
+    const patch = (await fs.readFile(path.join(project, "desktop/patches/editor-lsp.txt"), "utf8")).trimEnd();
     editorText = editorText.replace(anchor, `${patch}\n\n${anchor}`);
   }
   if (!editorText.includes("this.lsp.of(")) {
