@@ -8,9 +8,9 @@
 // UI bundles come from demo.phitex.org so the page is the demo page.
 //
 // Usage:
-//   node scripts/assemble-vsix.mjs
-//   node scripts/assemble-vsix.mjs --vsix path\to\phitex.vsix
-//   node scripts/assemble-vsix.mjs --frontends path\to\PhiTeX-frontends
+//   node scripts/fetch/assemble-vsix.mjs
+//   node scripts/fetch/assemble-vsix.mjs --vsix path\to\phitex.vsix
+//   node scripts/fetch/assemble-vsix.mjs --frontends path\to\PhiTeX-frontends
 
 import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -18,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const project = path.resolve(here, "..");
+const project = path.resolve(here, "..", "..");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(name);

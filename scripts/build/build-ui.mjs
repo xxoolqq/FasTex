@@ -7,9 +7,9 @@
 // bundle. The engine, worker, viewer and demo UI stay upstream.
 //
 // Usage:
-//   node scripts/build-ui.mjs
-//   node scripts/build-ui.mjs --frontends upstream/PhiTeX-frontends --web web
-//   node scripts/build-ui.mjs --engine upstream/PhiTeX-frontends/phitex
+//   node scripts/build/build-ui.mjs
+//   node scripts/build/build-ui.mjs --frontends upstream/PhiTeX-frontends --web web
+//   node scripts/build/build-ui.mjs --engine upstream/PhiTeX-frontends/phitex
 
 import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const project = path.resolve(here, "..");
+const project = path.resolve(here, "..", "..");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(name);

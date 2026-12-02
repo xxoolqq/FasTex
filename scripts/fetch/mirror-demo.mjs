@@ -11,10 +11,10 @@
 // larger files, and curl's retry/large-file handling is more reliable here.
 //
 // Usage:
-//   node scripts/mirror-demo.mjs
-//   node scripts/mirror-demo.mjs --frontends path\to\PhiTeX-frontends
-//   node scripts/mirror-demo.mjs --base https://demo.phitex.org
-//   node scripts/mirror-demo.mjs --fresh      # delete web/ first
+//   node scripts/fetch/mirror-demo.mjs
+//   node scripts/fetch/mirror-demo.mjs --frontends path\to\PhiTeX-frontends
+//   node scripts/fetch/mirror-demo.mjs --base https://demo.phitex.org
+//   node scripts/fetch/mirror-demo.mjs --fresh      # delete web/ first
 
 import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -22,7 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const project = path.resolve(here, "..");
+const project = path.resolve(here, "..", "..");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(name);

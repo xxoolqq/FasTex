@@ -1,5 +1,5 @@
 // A small CDP probe for the running app. Not part of the build.
-//   node scripts/probe-cdp.mjs [port]
+//   node scripts/check/probe-cdp.mjs [port]
 const port = process.argv[2] ?? "9333";
 const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const page = list.find((p) => p.type === "page" && p.url.startsWith("http://127.0.0.1:17817"));

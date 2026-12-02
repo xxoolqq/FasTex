@@ -65,7 +65,7 @@ jobs:
         working-directory: upstream/PhiTeX-frontends
       - name: desktop store + UI bundle
         run: |
-          node scripts/build-ui.mjs \
+          node scripts/build/build-ui.mjs \
             --frontends upstream/PhiTeX-frontends \
             --engine upstream/PhiTeX-frontends/phitex \
             --web upstream/PhiTeX-frontends/build/web
@@ -101,14 +101,8 @@ jobs:
         run: npm run fetch:texlab
       - name: tauri build
         run: npm run build
-      - name: portable zip
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item src-tauri/target/release/FasTex.exe dist/FasTex.exe -Force
-          Copy-Item src-tauri/target/release/bin dist/bin -Recurse -Force
-          Copy-Item src-tauri/target/release/resources dist/resources -Recurse -Force
-          Compress-Archive -Path dist/FasTex.exe, dist/bin, dist/resources -DestinationPath dist/FasTex-portable.zip -Force
+      - name: portable zip and checksums
+        run: npm run release
       - name: upload exe
         uses: actions/upload-artifact@v4
         with:
@@ -117,4 +111,5 @@ jobs:
             src-tauri/target/release/FasTex.exe
             src-tauri/target/release/bundle/nsis/*.exe
             dist/FasTex-portable.zip
+            dist/SHA256SUMS.txt
           if-no-files-found: error

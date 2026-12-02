@@ -5,18 +5,20 @@
   "description": "FasTex desktop: the PhiTeX web build in a Tauri shell",
   "scripts": {
     "tauri": "tauri",
-    "predev": "node scripts/fetch-texlab.mjs",
+    "predev": "node scripts/fetch/fetch-texlab.mjs",
     "dev": "tauri dev",
-    "prebuild": "node scripts/fetch-texlab.mjs && node scripts/vendor-mathlive.mjs",
+    "prebuild": "node scripts/fetch/fetch-texlab.mjs && node scripts/build/vendor-mathlive.mjs && node scripts/build/brand-web.mjs",
     "build": "tauri build",
-    "fetch:texlab": "node scripts/fetch-texlab.mjs",
-    "vendor:mathlive": "node scripts/vendor-mathlive.mjs",
-    "assemble": "node scripts/assemble-vsix.mjs",
-    "build:ui": "node scripts/build-ui.mjs",
-    "mirror": "node scripts/mirror-demo.mjs",
-    "sync": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-upstream.ps1",
-    "verify": "node scripts/verify-app.mjs",
-    "verify:texlab": "node scripts/verify-texlab.mjs"
+    "release": "node scripts/build/release.mjs",
+    "fetch:texlab": "node scripts/fetch/fetch-texlab.mjs",
+    "vendor:mathlive": "node scripts/build/vendor-mathlive.mjs",
+    "brand:web": "node scripts/build/brand-web.mjs",
+    "assemble": "node scripts/fetch/assemble-vsix.mjs",
+    "build:ui": "node scripts/build/build-ui.mjs",
+    "mirror": "node scripts/fetch/mirror-demo.mjs",
+    "sync": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch/sync-upstream.ps1",
+    "verify": "node scripts/check/verify-app.mjs",
+    "verify:texlab": "node scripts/check/verify-texlab.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0"

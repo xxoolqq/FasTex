@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>常用网址收藏 · LaTeX 符号查询</title>
+  <style>
+    :root {
+      --bg: #f5f7fa;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --border: #e5e7eb;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 20px 24px;
+      z-index: 10;
+    }
+    header h1 { font-size: 20px; font-weight: 700; }
+    header p { color: var(--muted); font-size: 14px; margin-top: 4px; }
+    main {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 20px 60px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 720px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      transition: box-shadow .2s, transform .2s;
+    }
+    .card:hover {
+      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.12);
+      transform: translateY(-2px);
+    }
+    .card h2 { font-size: 16px; margin-bottom: 6px; }
+    .card p { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+    .card a {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 14px;
+      word-break: break-all;
+    }
+    .card a:hover { text-decoration: underline; }
+    .features { list-style: none; margin: 12px 0 10px; display: grid; gap: 10px; }
+    .features li {
+      border-left: 3px solid var(--border);
+      padding-left: 12px;
+    }
+    .features .feat-title { font-size: 14px; font-weight: 600; }
+    .features .feat-desc { color: var(--muted); font-size: 13px; }
+    .tag {
+      display: inline-block;
+      font-size: 12px;
+      color: var(--accent);
+      background: rgba(37, 99, 235, 0.08);
+      border-radius: 6px;
+      padding: 2px 8px;
+      margin-left: 8px;
+      vertical-align: middle;
+    }
+    .group-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      margin: 18px 0 -4px;
+      grid-column: 1 / -1;
+    }
+    .group-title:first-of-type { margin-top: 0; }
+    footer {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 0 20px 30px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>常用网址收藏</h1>
+    <p>LaTeX 工具 · 符号 / 公式 / 矩阵 / 表格 / 绘图 / 图片排版 / 识别速查</p>
+  </header>
+
+  <main>
+    <h3 class="group-title">符号与表格</h3>
+
+    <section class="card">
+      <h2>Detexify <span class="tag">符号识别</span></h2>
+      <p>最经典的 LaTeX 符号识别网站，返回对应 LaTeX 命令及所需宏包。</p>
+      <a href="https://detexify.kirelabs.org/" target="_blank" rel="noopener">https://detexify.kirelabs.org/</a>
+      <ul class="features">
+        <li>
+          <div class="feat-title"><a href="https://detexify.kirelabs.org/classify.html" target="_blank" rel="noopener">手写识别</a></div>
+          <div class="feat-desc">在画布上手绘想要的符号，即时识别并给出对应的 LaTeX 命令。</div>
+        </li>
+        <li>
+          <div class="feat-title"><a href="https://detexify.kirelabs.org/symbols.html" target="_blank" rel="noopener">符号总表</a></div>
+          <div class="feat-desc">全部符号分类列表，预览符号样式、命令写法以及依赖的宏包（如 amssymb）。</div>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>The Comprehensive LaTeX Symbol List <span class="tag">权威大全 · PDF</span></h2>
+      <p>CTAN 官方收录的 LaTeX 符号巨全手册，涵盖 2 万余个符号及其命令说明。</p>
+      <a href="https://tug.ctan.org/info/symbols/comprehensive/symbols-a4.pdf" target="_blank" rel="noopener">https://tug.ctan.org/info/symbols/comprehensive/symbols-a4.pdf</a>
+    </section>
+
+    <section class="card">
+      <h2>LaTeX Symbol Lookup（latexci）<span class="tag">在线检索</span></h2>
+      <p>在线符号检索工具，可按关键词搜索符号，一键复制对应的 LaTeX 命令。</p>
+      <a href="https://latexci.com/tools/symbols" target="_blank" rel="noopener">https://latexci.com/tools/symbols</a>
+    </section>
+
+    <section class="card">
+      <h2>Tables Generator · LaTeX Tables <span class="tag">表格生成</span></h2>
+      <p>在线可视化 LaTeX 表格生成器，在表格中直接编辑行列与格式，自动生成可复制的 LaTeX 表格代码。</p>
+      <a href="https://www.tablesgenerator.com/latex_tables" target="_blank" rel="noopener">https://www.tablesgenerator.com/latex_tables</a>
+    </section>
+
+    <h3 class="group-title">数学公式编辑器与渲染</h3>
+
+    <section class="card">
+      <h2>CodeCogs fxEditor <span class="tag">可视化公式编辑器</span></h2>
+      <p>经典在线公式编辑器，支持可视化点击或直接写 LaTeX 双输入，可导出 MathML / SVG / PNG / PDF，师生免费。</p>
+      <a href="https://fxeditor.codecogs.com/" target="_blank" rel="noopener">https://fxeditor.codecogs.com/</a>
+    </section>
+
+    <section class="card">
+      <h2>SimpleLatex <span class="tag">实时预览</span></h2>
+      <p>输入或粘贴 LaTeX 公式实时预览，一键复制为 LaTeX、Markdown、MathML 或 PNG。</p>
+      <a href="http://www.simplelatex.com/formula-editor" target="_blank" rel="noopener">http://www.simplelatex.com/formula-editor</a>
+    </section>
+
+    <section class="card">
+      <h2>kutool 数学公式编辑器 <span class="tag">模板与导出</span></h2>
+      <p>在线 LaTeX 公式预览，带快捷符号分组与常用公式模板，支持导出 SVG / PNG / JPG。</p>
+      <a href="https://formula.kutool.com/" target="_blank" rel="noopener">https://formula.kutool.com/</a>
+    </section>
+
+    <section class="card">
+      <h2>SimpleTex <span class="tag">中文 · 识别 + 编辑</span></h2>
+      <p>中文站，集公式图片识别与在线公式编辑器于一体，可复制 LaTeX、MathML 或识别结果图片。</p>
+      <a href="https://simpletex.cn/ai/latex_ocr" target="_blank" rel="noopener">https://simpletex.cn/ai/latex_ocr</a>
+    </section>
+
+    <section class="card">
+      <h2>CodeCogs fxTeX Server <span class="tag">URL 渲染出图</span></h2>
+      <p>公式渲染服务，把 LaTeX 写进 URL 直接生成 SVG / PNG 图片，可嵌入网页的 img 标签。</p>
+      <a href="https://latex.codecogs.com/" target="_blank" rel="noopener">https://latex.codecogs.com/</a>
+    </section>
+
+    <h3 class="group-title">矩阵写法与生成</h3>
+
+    <section class="card">
+      <h2>Overleaf · Matrices <span class="tag">官方教程</span></h2>
+      <p>官方矩阵教程，涵盖 matrix / pmatrix / bmatrix / Bmatrix / vmatrix 等环境，附预览与完整示例代码。</p>
+      <a href="https://cn.overleaf.com/learn/latex/Matrices" target="_blank" rel="noopener">https://cn.overleaf.com/learn/latex/Matrices</a>
+    </section>
+
+    <section class="card">
+      <h2>Scissor LaTeX Matrix Generator <span class="tag">可视化生成</span></h2>
+      <p>可视化矩阵生成器，选择行列与括号类型，实时预览，一键复制 LaTeX，支持粘贴表格数据。</p>
+      <a href="https://latex.scissor.studio/latex-matrix-generator/" target="_blank" rel="noopener">https://latex.scissor.studio/latex-matrix-generator/</a>
+    </section>
+
+    <section class="card">
+      <h2>nicematrix 宏包文档 <span class="tag">复杂矩阵</span></h2>
+      <p>高级矩阵宏包文档，支持分块、斜线、合并单元格、自定义分隔线等复杂矩阵排版。</p>
+      <a href="https://mirrors.ctan.org/macros/latex/contrib/nicematrix/nicematrix.pdf" target="_blank" rel="noopener">https://mirrors.ctan.org/macros/latex/contrib/nicematrix/nicematrix.pdf</a>
+    </section>
+
+    <section class="card">
+      <h2>Mathcha <span class="tag">在线数学编辑器</span></h2>
+      <p>在线数学编辑器，可视化拖拽构建矩阵，支持多种括号样式，可导出 LaTeX 矩阵代码。</p>
+      <a href="https://www.mathcha.io/" target="_blank" rel="noopener">https://www.mathcha.io/</a>
+    </section>
+
+    <h3 class="group-title">在线绘图 → TikZ / LaTeX 代码</h3>
+
+    <section class="card">
+      <h2>TikZ Editor <span class="tag">WYSIWYG 编辑器</span></h2>
+      <p>在线所见即所得 TikZ 图形编辑器，拖拽编辑节点、箭头与形状，实时生成 TikZ 代码，开源免费。</p>
+      <a href="https://tikz.dev/editor/" target="_blank" rel="noopener">https://tikz.dev/editor/</a>
+    </section>
+
+    <section class="card">
+      <h2>FigRex <span class="tag">矢量绘图</span></h2>
+      <p>浏览器端矢量绘图工具，编译后生成可复制的 TikZ 代码，并支持下载 PNG / SVG 预览图。</p>
+      <a href="https://figrex.com/" target="_blank" rel="noopener">https://figrex.com/</a>
+    </section>
+
+    <section class="card">
+      <h2>TikAD <span class="tag">电路 / 示意图</span></h2>
+      <p>开源 TikZ / CircuitikZ 编辑器，适合电路原理图与科学示意图，可导出 LaTeX 代码或 SVG，无需注册。</p>
+      <a href="https://tikad.app/" target="_blank" rel="noopener">https://tikad.app/</a>
+    </section>
+
+    <section class="card">
+      <h2>DrawFig <span class="tag">学术示意图</span></h2>
+      <p>面向论文的学术示意图与图论绘图工具，支持 AI 描述生成，一键导出 TikZ 代码。</p>
+      <a href="https://www.drawfig.com/" target="_blank" rel="noopener">https://www.drawfig.com/</a>
+    </section>
+
+    <h3 class="group-title">图片排版示例（多图排列 + 代码）</h3>
+
+    <section class="card">
+      <h2>Overleaf · Positioning images and tables <span class="tag">官方文档</span></h2>
+      <p>官方文档，演示单图、双图并排、带子标题的多图排列，配完整可复制代码。</p>
+      <a href="https://www.overleaf.com/learn/latex/Positioning_images_and_tables" target="_blank" rel="noopener">https://www.overleaf.com/learn/latex/Positioning_images_and_tables</a>
+    </section>
+
+    <section class="card">
+      <h2>Overleaf · Figures, Subfigures and Tables <span class="tag">论文子图</span></h2>
+      <p>论文级子图排版教程，三图并排、子图引用与标题的完整示例代码。</p>
+      <a href="https://cn.overleaf.com/learn/latex/How_to_Write_a_Thesis_in_LaTeX_(Part_3):_Figures,_Subfigures_and_Tables" target="_blank" rel="noopener">https://cn.overleaf.com/learn/latex/How_to_Write_a_Thesis_in_LaTeX_(Part_3):_Figures,_Subfigures_and_Tables</a>
+    </section>
+
+    <section class="card">
+      <h2>PhysicsRead <span class="tag">subfigure / minipage</span></h2>
+      <p>用 subfigure 与 minipage 实现多图并排，含宽度占比、子标题的完整示例。</p>
+      <a href="https://www.physicsread.com/latex-figures-side-by-side/" target="_blank" rel="noopener">https://www.physicsread.com/latex-figures-side-by-side/</a>
+    </section>
+
+    <section class="card">
+      <h2>TypeTeX <span class="tag">写法对比</span></h2>
+      <p>对比 subfigure / subcaption / minipage 三种并排写法，每种都附代码与说明。</p>
+      <a href="https://www.typetex.app/guides/latex-figure-side-by-side" target="_blank" rel="noopener">https://www.typetex.app/guides/latex-figure-side-by-side</a>
+    </section>
+
+    <section class="card">
+      <h2>Octree <span class="tag">subcaption 并排</span></h2>
+      <p>subcaption 并排子图示例，含 \hfill 间距控制与子图编号引用。</p>
+      <a href="https://www.useoctree.com/learn/subfigures" target="_blank" rel="noopener">https://www.useoctree.com/learn/subfigures</a>
+    </section>
+
+    <section class="card">
+      <h2>Overleaf Templates <span class="tag">完整模板源码</span></h2>
+      <p>论文 / 报告模板库，可直接查看图片在正文中的实际排列方式与完整源码。</p>
+      <a href="https://www.overleaf.com/latex/templates" target="_blank" rel="noopener">https://www.overleaf.com/latex/templates</a>
+    </section>
+
+    <h3 class="group-title">图片 → LaTeX 识别（OCR）</h3>
+
+    <section class="card">
+      <h2>LaTeXLive <span class="tag">公式截图识别</span></h2>
+      <p>上传公式截图（JPG / PNG）即可 OCR 识别为 LaTeX，支持导出 SVG、PNG、Word 等格式。</p>
+      <a href="https://www.latexlive.com/" target="_blank" rel="noopener">https://www.latexlive.com/</a>
+    </section>
+
+    <section class="card">
+      <h2>LatexNotes · Photo to LaTeX <span class="tag">拍照转 LaTeX</span></h2>
+      <p>拍照手写数学转为可编译 LaTeX，手绘坐标图可还原为 TikZ / pgfplots 代码。</p>
+      <a href="https://latexnotes.tech/photo-to-latex" target="_blank" rel="noopener">https://latexnotes.tech/photo-to-latex</a>
+    </section>
+
+    <h3 class="group-title">通用矢量画图（导出后插入 LaTeX）</h3>
+
+    <section class="card">
+      <h2>draw.io（diagrams.net）<span class="tag">框图 / 流程图</span></h2>
+      <p>免费在线框图、流程图编辑器，可导出 SVG / PDF 等矢量格式插入文档。</p>
+      <a href="https://app.diagrams.net/" target="_blank" rel="noopener">https://app.diagrams.net/</a>
+    </section>
+
+    <section class="card">
+      <h2>Excalidraw <span class="tag">手绘风格白板</span></h2>
+      <p>手绘风格在线白板画图工具，适合快速勾勒示意图，可导出 SVG。</p>
+      <a href="https://excalidraw.com/" target="_blank" rel="noopener">https://excalidraw.com/</a>
+    </section>
+  </main>
+
+  <footer>收藏于本地，可直接在浏览器中打开。</footer>
+</body>
+</html>

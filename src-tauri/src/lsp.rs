@@ -399,7 +399,7 @@ fn find_texlab() -> Option<PathBuf> {
     candidates.into_iter().find(|path| path.is_file())
 }
 
-fn random_token() -> String {
+pub(crate) fn random_token() -> String {
     let mut bytes = [0u8; 16];
     if getrandom::fill(&mut bytes).is_err() {
         let now = std::time::SystemTime::now()

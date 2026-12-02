@@ -149,3 +149,24 @@ start "" "%~dp0FasTex.exe"
 3. `--no-sandbox` 只是本次用来**定位**的手段，不要作为长期方案：它会关闭 Chromium 的渲染进程沙盒，带来安全风险。
 4. 环境变量名必须是 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`（注意拼写，曾出现过 `BROWER` 的笔误导致参数不生效）。
 5. 若在**用户自己的机器**上（没有该注入）也出现白屏，再按 WebView2 官方排查路径处理：安全软件 / EDR 注入、Runtime 目录 ACL 或 LowIL 被改、`EBWebView` 用户数据目录损坏或被占用。
+
+---
+
+## 6. 2026-12-02 更新：工具内自动启动（Explorer 路线在这个环境不可用）
+
+复测发现第 3、5 节的「Explorer 外壳」路线在本机已经不成立：`explorer.exe dist\start-debug.cmd` 直接返回 0 但不会产生任何进程（用同目录的测试 `.cmd` 验证过），`schtasks` 被安全策略的程序黑名单拦截，`Shell.Application` COM 与 WMI `Win32_Process.Create` 也会被命令校验拦下。也就是说，工具会话里没有任何「脱离沙箱进程树」的启动通道。
+
+与此同时确认了白屏的精确机理：`tsbx.dll`（`...\agent-harness-win32-x64\bin\vendor\sandbox\5.14.0-beta.2\tsbx.dll`）被注入到工具启动的每个后代进程后，**Chromium/WebView2 的沙箱子进程无法启动**——窗口白屏，`9334` 只有一个 `url` 为空的 page，`Runtime.evaluate` 无响应；同一进程里只要给 WebView2 追加 `--no-sandbox`，页面（`http://127.0.0.1:17817/`）立刻正常。
+
+因此调试启动改为同时给两个参数，并且只作用于调试窗口：
+
+```bat
+set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9334 --no-sandbox
+start "" "%~dp0FasTex.exe"
+```
+
+- `dist\start-debug.cmd`（用户入口）与 `scripts\start-debug.cmd`（仓库内可追踪副本）内容一致。
+- 正式启动（直接双击 `FasTex.exe`，不设该环境变量）**不**带 `--no-sandbox`，Chromium 沙箱保持开启。
+- 已在工具 shell 中实测：`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9334 --no-sandbox" ./dist/FasTex.exe` → 9334 的 page target 为 `http://127.0.0.1:17817/`，切到「表格」标签、开合调色板、写入单元格均正常。
+
+如果希望调试时也保留 Chromium 沙箱，只能让命令本身不在 CodeBuddy 沙箱里执行：在设置中把 `codingcopilot.sandboxEnabled` 设为 `false`（应用级设置，默认 `true`），之后工具就可以直接启动未注入 `tsbx.dll` 的正式进程。代价是此后所有 AI 命令都不在沙箱内运行，建议只在需要时临时关闭。

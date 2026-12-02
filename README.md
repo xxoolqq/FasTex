@@ -16,26 +16,45 @@
 ```
 src-tauri/              Tauri 2 Rust 外壳
   src/main.rs           创建窗口、加载本地 viewer、外部链接/下载处理
-  src/server.rs         静态文件服务器 + COOP/COEP + /api/store
+  src/server/           本地服务
+    mod.rs                静态文件服务、COOP/COEP、CSP、/api 令牌校验
+    desktop.rs            菜单回调、窗口按钮、open-url、Overleaf 转发、LSP 信息
+    store_api.rs          项目存储的 KeyValue 接口
+    save.rs               另存为 .tex / ZIP / PDF 的原生对话框
+  src/menu.rs           标题栏菜单动作（与 desktop/menus.json 由 build.rs 对齐校验）
+  src/import.rs         打开文件夹 / .tex 文件为一个项目
   src/store.rs          项目/版本 → Documents\FasTex 的磁盘存储
   src/lsp.rs            texlab 子进程、LSP 帧解析、WebSocket 桥
-  resources/            texlab 的 GPL / 第三方声明
+  build.rs             构建时校验菜单定义与处理器一一对应
+  resources/            texlab 的 GPL / 第三方声明（随安装包分发）
   tauri.conf.json       窗口、图标、NSIS、WebView2 bootstrapper
 desktop/web-platform.ts 桌面版平台适配：项目走磁盘，缓存仍走 IndexedDB
 desktop/lsp.ts          CodeMirror 6 的 texlab 客户端（诊断/补全/F12）
 desktop/fastex-logo.png FasTex 页面 logo；desktop/fastex-icon.png 为应用图标母图
+desktop/shell.html     标题栏与面板的 HTML；desktop/shell.css 是它的样式；menus.json 定义菜单
+desktop/pages/         桌面壳自带的静态页面（useful.html：参考资源页），打包时复制到 web/resources/
+docs/                  过程文档（不属于构建）
 ui/                     占位前端（实际页面来自 web/）
 web/                    组装好的 demo 构建（生成，不提交）
 upstream/               PhiTeX / PhiTeX-frontends 源码快照（生成，不提交）
 .cache/                 VSIX / texlab 下载缓存（生成，不提交）
-scripts/assemble-vsix.mjs  快速组装：VSIX 引擎 + demo UI，并重建桌面 UI
-scripts/build-ui.mjs       把 desktop 的适配层打进 web/dist/web.js，并写入 FasTex 品牌
-scripts/brand-web.mjs      替换页面标题、logo、favorite 与“Runs on your desktop”副标题
-scripts/fetch-texlab.mjs   下载/校验 texlab 5.26.0 到 src-tauri/binaries
-scripts/verify-texlab.mjs  直接用 LSP 验证 texlab 的诊断/补全/定义
-scripts/mirror-demo.mjs    从 demo.phitex.org 镜像完整构建（慢，但最贴近线上）
-scripts/sync-upstream.ps1  下载两个上游仓库的快照
-scripts/build-web-wsl.sh   在 WSL/Linux 从源码构建 build/web
+scripts/                构建与工具脚本，按用途分三组
+  fetch/                取上游资源（慢，偶尔跑）
+    assemble-vsix.mjs     快速组装：VSIX 引擎 + demo UI，并重建桌面 UI
+    mirror-demo.mjs       从 demo.phitex.org 镜像完整构建（最贴近线上）
+    fetch-texlab.mjs      下载/校验 texlab 5.26.0 到 src-tauri/binaries
+    sync-upstream.ps1     下载两个上游仓库的快照
+  build/                生成 web/ 与发布产物
+    build-ui.mjs          把 desktop 的适配层打进 web/dist/web.js
+    brand-web.mjs         注入 FasTex 品牌与桌面壳（desktop/shell.*、menus.json）
+    vendor-mathlive.mjs   把 MathLive 拷进 web/vendor/mathlive/
+    build-web-wsl.sh      在 WSL/Linux 从源码构建 build/web
+    release.mjs           组装 dist/（exe、安装包、便携 zip、SHA256SUMS）
+  check/                验证
+    verify-app.mjs        通过 CDP 端到端检查运行中的窗口（默认只读；--typeset 另验排版）
+    verify-texlab.mjs     直接用 LSP 验证 texlab 的诊断/补全/定义
+    probe-cdp.mjs         临时的 CDP 探针
+  start-debug.cmd       带调试端口启动 dist/FasTex.exe（沙箱内测试用）
 .github/workflows/      从源码构建 web + 桌面 UI + 在 Windows 出 exe
 ```
 
@@ -91,19 +110,23 @@ npm run build
 ```powershell
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9334"
 .\src-tauri\target\release\FasTex.exe
-node scripts/verify-app.mjs 9334
+node scripts/check/verify-app.mjs 9334
 ```
 
-检查项：
+检查项（默认只读，共 19 项）：
 
-- `location.href` 是 `http://127.0.0.1:17817/`
-- `crossOriginIsolated === true`，`SharedArrayBuffer` 可用
-- 首屏页面 canvas 有非白像素（不是空白页）
-- 修改正文一个词后，`frame.text` 中出现新词（增量重建真的发生）
+- 标题栏与编辑器已挂载；七个菜单及每项与 `desktop/menus.json` 完全一致
+- `/api/` 只服务页面自身：带本次运行的 cookie 得 200，去掉 cookie 得 403
+- 表格设计器的三个拆分模块：CSV（含引号内逗号）、LaTeX 回读、列格式、数字格式、代码高亮
+- 表格页签：3×3 网格、输出选项面板、说明板块 8 节
+- 参考资源页签：`resources/useful.html` 载入 27 张卡片
+- 无未捕获异常
+
+加 `--typeset` 还会插入一个标记词并核对 `frame.text`（会改动当前文档，默认不跑）。
 
 ## 菜单栏
 
-Tauri 原生菜单（Windows 窗口标题栏下方）：
+标题栏菜单由页面绘制（`desktop/menus.json` 是唯一定义，`src-tauri/build.rs` 校验它和 `src/menu.rs` 一一对应）：
 
 | 菜单 | 项目 | 功能 |
 |---|---|---|
@@ -113,12 +136,12 @@ Tauri 原生菜单（Windows 窗口标题栏下方）：
 | | 保存 | 立即把当前项目保存到磁盘 |
 | | 另存为… | 把当前编辑器里的 `.tex` 保存为选择的 `.tex` 文件（原项目不变） |
 | | 退出 | 关闭应用 |
-| **插入** | 表格 | 用默认浏览器打开 <https://www.tablesgenerator.com/>，生成后粘贴回来 |
-| | 图像 | 在光标处插入 `\includegraphics[width=0.8\linewidth]{}` |
+| **插入** | 图像 | 在光标处插入 `\includegraphics[width=0.8\linewidth]{}` |
 | **工具** | 打开项目文件夹 | 在资源管理器中打开项目根目录 |
 | | 重新加载界面 | 刷新 WebView |
 | | LaTeX 智能提示（texlab） | 开关语言服务；设置保存在偏好里 |
 | | 清除宏包缓存… | 清空 IndexedDB 的 Shelf/core 缓存 |
+| | 参考资源 | 打开“参考资源”页签（内置的 `desktop/pages/useful.html`：常用 LaTeX 网址收藏，链接用默认浏览器打开） |
 | **公式** | 插入行内公式 / 行间公式 / equation 环境 / 分式 / 根式 | 在 CodeMirror 光标处插入对应 LaTeX |
 | **MathLive** | 打开公式编辑器 | 切到 MathLive 标签页（见下） |
 | **帮助** | 偏好设置… | 选择“新建文档的默认保存地址”，现有项目会一起移动过去 |
@@ -126,18 +149,34 @@ Tauri 原生菜单（Windows 窗口标题栏下方）：
 
 - 菜单是 Rust 侧的 `tauri::menu` 原生菜单；
 - 页面侧通过 `window.phitexDesktop` 暴露 `newProject` / `save` / `openProject` / `insert` / `clearCache`；
-- `scripts/build-ui.mjs` 会把 `desktop/main-bridge.txt` 和 `desktop/editor-insert.txt` 插入上游源码，所以 `npm run sync` 后重新构建不会丢菜单桥。
+- `scripts/build/build-ui.mjs` 会把 `desktop/main-bridge.txt` 和 `desktop/editor-insert.txt` 插入上游源码，所以 `npm run sync` 后重新构建不会丢菜单桥。
 
 ## 标签页与 MathLive 公式编辑器
 
-窗口顶部有两个标签：**编辑器**（默认）和 **MathLive 公式**。菜单 `MathLive → 打开公式编辑器` 会切到后者。
+窗口顶部有三个标签：**编辑器**（默认）、**表格** 和 **MathLive 公式**。菜单 `表格 → 设计表格` 切到表格页，`MathLive → 打开公式编辑器` 切到公式页。
 
 - MathLive（<https://github.com/arnog/mathlive>，MIT）离线内置在 `web/vendor/mathlive/`，断网可用；
 - 编辑器里输入公式时，下方实时显示对应的 LaTeX；
 - 「插入到光标处」（或 `Ctrl+Enter`）把 LaTeX 插到 CodeMirror 上次的光标位置，并自动切回编辑器看排版结果；
 - 「复制 LaTeX」把公式复制到剪贴板。
 
-实现位置：`scripts/vendor-mathlive.mjs` 负责拷贝资源，`desktop/mathlive-tab.js` 是标签与公式编辑器逻辑（`scripts/brand-web.mjs` 会把它和标签栏样式注入 `web/index.html`）。
+实现位置：`scripts/build/vendor-mathlive.mjs` 负责拷贝资源，`desktop/mathlive-tab.js` 是标签与公式编辑器逻辑（`scripts/build/brand-web.mjs` 会把它和标签栏样式注入 `web/index.html`）。
+
+## LaTeX 表格设计器
+
+菜单 `表格 → 设计表格` 打开，界面参照 <https://www.tablesgenerator.com/latex_tables> 的表格页，功能只保留 **LaTeX 表格生成**，全部离线。
+
+- 顶部菜单：文件 / 编辑 / 表格 / 列 / 行 / 单元格 / 帮助；下方是图标工具栏；
+- 网格支持拖选、Shift 扩选、Tab/Enter 换格、从 Excel 粘贴（Tab/换行自动扩表）；
+- 列头、行头可点击整列/整行，右键弹出对应菜单；
+- 合并/拆分单元格（`\multicolumn` / `\multirow`），逐单元格水平对齐与垂直对齐；
+- 单元格编辑器支持 `\textbf{}` / `\textit{}` / `\underline{}`（Ctrl+B/I/U）；
+- 输出选项：表格样式（标准 / booktabs / 无边框）、标题位置、居中、landscape、跨双栏、字号、行高、列间距、完整文档、转义特殊字符、代码排版；
+- 输出区可复制，或插入到编辑器光标处；也可导出 `table.tex`。
+
+源码在 `latex_tables/`：`table-model.js` 是纯函数生成器（可单独 `node --test` 式调用），`latex-tables.js` 是界面（网格、选区、动作），`parse.js` 是 CSV/LaTeX 解析，`number-format.js` 是数字格式，`highlight.js` 是代码高亮，`guide.js` 是说明板块，`latex-tables.css` 是样式，`assets/` 放图标字体与精灵。
+
+图标来自 <https://www.tablesgenerator.com> 使用的 Font Awesome 3.2.1 webfont（SIL OFL 1.1），以及同站的两个 SVG 精灵（合并/拆分单元格）。`scripts/build/brand-web.mjs` 会把 `latex_tables/` 与 `assets/` 复制进 `web/`，并按 `assets/icon-glyphs.json` 生成 `icons.css`。
 
 ## LaTeX 语言服务（texlab）
 
@@ -222,7 +261,7 @@ CI 的 `web` job 在构建引擎前会自动应用该 patch。0.2.1 的 `web` �
 
 - `npm run sync` 下载 `accl-kaust/PhiTeX` 与 `accl-kaust/PhiTeX-frontends` 的 `main` 快照到 `upstream/`；
 - `.github/workflows/build.yml` 每周/手动运行：
-  1. Ubuntu：按上游 `deploy-demo.yml` 的方式构建 `build/web`（Rust→WASM、formats、Shelf、minted），再运行 `scripts/build-ui.mjs` 把磁盘项目适配层打进去；
+  1. Ubuntu：按上游 `deploy-demo.yml` 的方式构建 `build/web`（Rust→WASM、formats、Shelf、minted），再运行 `scripts/build/build-ui.mjs` 把磁盘项目适配层打进去；
   2. Windows：把 `build/web` 放进 `web/`，运行 `npm run build`，上传 exe。
 - 上游 UI/引擎更新 **不需要合并代码**，下一次构建自动带上；
 - 需要稳定发版时，把 `.github/workflows/build.yml` 里 `actions/checkout` 的 `ref: main` 固定到 tag/commit。
@@ -239,7 +278,7 @@ npm run build
 
 ```bash
 # WSL/Ubuntu，先 npm run sync
-wsl bash scripts/build-web-wsl.sh
+wsl bash scripts/build/build-web-wsl.sh
 npm run build:ui
 npm run build
 ```

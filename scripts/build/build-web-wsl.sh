@@ -3,7 +3,7 @@
 # deploy-demo.yml does, then replace ./web with it.
 #
 #   npm run sync                 # or: git clone --recursive the two repos
-#   wsl bash scripts/build-web-wsl.sh
+#   wsl bash scripts/build/build-web-wsl.sh
 #   npm run build
 #
 # The Tauri shell only consumes build/web; it does not need Node or Rust
@@ -11,7 +11,7 @@
 # Actions workflow does the same on a clean Ubuntu runner.
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
+root="$(cd "$(dirname "$0")/../.." && pwd)"
 frontends="$root/upstream/PhiTeX-frontends"
 [ -d "$frontends/phitex" ] || {
   echo "missing $frontends; run npm run sync first" >&2

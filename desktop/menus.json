@@ -1,0 +1,72 @@
+{
+  "_": "FasTex's title-bar menus. The one definition of every menu and menu item: desktop/app-tabs.js draws them, and src-tauri/build.rs refuses to compile while an item here has no handler in src-tauri/src/menu.rs (or a handler has no item here). An item is {id, label, check?}; \"-\" is a separator.",
+  "menus": [
+    {
+      "id": "file",
+      "label": "文件",
+      "items": [
+        { "id": "file.new", "label": "新建" },
+        { "id": "file.open", "label": "打开项目文件夹…" },
+        { "id": "file.open_tex", "label": "打开 .tex 文件…" },
+        "-",
+        { "id": "file.save", "label": "保存" },
+        { "id": "file.save_as", "label": "另存为…" },
+        "-",
+        { "id": "file.exit", "label": "退出" }
+      ]
+    },
+    {
+      "id": "insert",
+      "label": "插入",
+      "items": [{ "id": "insert.image", "label": "图像" }]
+    },
+    {
+      "id": "table",
+      "label": "表格",
+      "items": [{ "id": "table.design", "label": "设计表格" }]
+    },
+    {
+      "id": "tools",
+      "label": "工具",
+      "items": [
+        { "id": "tools.folder", "label": "打开项目文件夹" },
+        { "id": "tools.reload", "label": "重新加载界面" },
+        "-",
+        { "id": "tools.lsp", "label": "LaTeX 智能提示（texlab）", "check": "lsp" },
+        "-",
+        { "id": "tools.clear_cache", "label": "清除宏包缓存…" },
+        "-",
+        { "id": "tools.refs", "label": "参考资源" }
+      ]
+    },
+    {
+      "id": "formula",
+      "label": "公式",
+      "items": [
+        { "id": "formula.inline", "label": "插入行内公式 $…$" },
+        { "id": "formula.display", "label": "插入行间公式 \\[…\\]" },
+        { "id": "formula.equation", "label": "插入 equation 环境" },
+        "-",
+        { "id": "formula.frac", "label": "插入分式 \\frac{}{}" },
+        { "id": "formula.sqrt", "label": "插入根式 \\sqrt{}" }
+      ]
+    },
+    {
+      "id": "mathlive",
+      "label": "MathLive",
+      "items": [{ "id": "mathlive.open", "label": "打开公式编辑器" }]
+    },
+    {
+      "id": "help",
+      "label": "帮助",
+      "items": [
+        { "id": "help.preferences", "label": "偏好设置…" },
+        "-",
+        { "id": "help.about", "label": "关于 FasTex" },
+        "-",
+        { "id": "help.demo", "label": "打开 demo.phitex.org" },
+        { "id": "help.docs", "label": "PhiTeX 文档" }
+      ]
+    }
+  ]
+}

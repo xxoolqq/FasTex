@@ -1,0 +1,209 @@
+// End-to-end check of the running FasTex window through WebView2's CDP.
+//
+//   set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9334
+//   start the app, then: node scripts/check/verify-app.mjs 9334
+//   node scripts/check/verify-app.mjs 9334 --typeset
+//
+// The default run is read-only: it checks the shell (menus, tabs, the token
+// the API requires), the table designer's own modules, and the reference
+// page, then leaves the document alone. `--typeset` adds the slower check
+// that a keystroke in the editor reaches the PDF, which edits the open
+// document (it inserts a marker line and leaves it).
+const port = process.argv[2] ?? "9334";
+const typeset = process.argv.includes("--typeset");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function pageTarget() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const p = list.find((x) => x.type === "page" && x.url.startsWith("http://127.0.0.1:17817"));
+      if (p) return p;
+    } catch {}
+    await sleep(1000);
+  }
+  throw new Error("no FasTex page");
+}
+
+const page = await pageTarget();
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise((r) => (ws.onopen = r));
+let id = 0;
+const waiting = new Map();
+const exceptions = [];
+ws.onmessage = (m) => {
+  const d = JSON.parse(m.data);
+  if (d.id && waiting.has(d.id)) {
+    waiting.get(d.id)(d);
+    waiting.delete(d.id);
+    return;
+  }
+  if (d.method === "Runtime.exceptionThrown") {
+    exceptions.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
+  }
+};
+const send = (method, params = {}) =>
+  new Promise((ok) => {
+    const n = ++id;
+    waiting.set(n, ok);
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+/** Evaluate in the page; a thrown error comes back as `{ error }`. */
+const ev = async (expression) => {
+  const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  if (r.result?.exceptionDetails) return { error: r.result.exceptionDetails.exception?.description ?? "threw" };
+  return r.result?.result?.value;
+};
+
+const results = [];
+const check = (name, ok, detail) => {
+  results.push({ name, ok: Boolean(ok), detail });
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail === undefined ? "" : `  ${JSON.stringify(detail)}`}`);
+};
+
+await send("Runtime.enable");
+await send("Page.bringToFront");
+
+// The page and its shell (the shell is what brand-web.mjs injects).
+let booted = false;
+for (let i = 0; i < 40 && !booted; i++) {
+  booted = await ev(`!!document.querySelector(".fx-menu-btn") && !!document.querySelector(".cm-editor")`);
+  if (!booted) await sleep(500);
+}
+check("page: title bar and editor mounted", booted);
+
+// Menus: exactly what desktop/menus.json defines, in its order.
+const { promises: fs } = await import("node:fs");
+const path = await import("node:path");
+const { fileURLToPath } = await import("node:url");
+const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const spec = JSON.parse(await fs.readFile(path.join(project, "desktop/menus.json"), "utf8"));
+const labels = spec.menus.map((menu) => menu.label);
+const drawn = await ev(`JSON.stringify([...document.querySelectorAll(".fx-menu-btn")].map((b) => b.textContent))`);
+check("menus: drawn as menus.json", drawn === JSON.stringify(labels), { drawn: JSON.parse(drawn ?? "[]"), want: labels });
+
+// Each menu's items, opened and closed in turn.
+for (const menu of spec.menus) {
+  const want = menu.items.filter((item) => item !== "-").map((item) => item.label);
+  const got = await ev(`(async () => {
+    const button = [...document.querySelectorAll(".fx-menu-btn")].find((b) => b.textContent === ${JSON.stringify(menu.label)});
+    button.click();
+    await new Promise((r) => setTimeout(r, 120));
+    const items = [...document.querySelectorAll(".fx-pop .fx-pop-label")].map((l) => l.textContent);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    return JSON.stringify(items);
+  })()`);
+  const parsed = got?.error ? [] : JSON.parse(got ?? "[]");
+  check(`menu “${menu.label}”: items`, JSON.stringify(parsed) === JSON.stringify(want), { got: parsed, want });
+}
+
+// The API only answers the page itself.
+const withCookie = await ev(`fetch("/api/desktop/menu-state").then((r) => r.status)`);
+const noCookie = await ev(`fetch("/api/desktop/menu-state", { credentials: "omit" }).then((r) => r.status)`);
+check("api: the page's own request is served", withCookie === 200, withCookie);
+check("api: a request without the run's cookie is refused", noCookie === 403, noCookie);
+
+// The table designer's split modules, exercised through the page.
+const modules = await ev(`(async () => {
+  const parse = await import("/latex_tables/parse.js");
+  const num = await import("/latex_tables/number-format.js");
+  const hl = await import("/latex_tables/highlight.js");
+  const latex = "\\\\begin{tabular}{|l|c|}\\\\hline a & b \\\\\\\\ c & d \\\\\\\\ \\\\hline \\\\end{tabular}";
+  const parsed = parse.parseLatexTable(latex);
+  return {
+    csv: JSON.stringify(parse.parseCsv('a,b\\n"1,2",3')),
+    rows: parsed.rows.map((r) => r.map((c) => c.text)),
+    bars: parsed.bars,
+    aligns: parsed.aligns,
+    formats: num.NUMBER_FORMATS.length,
+    german: num.formatNumberText("1234.5678", num.NUMBER_FORMATS[3]),
+    exponential: num.formatNumberText("1234.5", num.NUMBER_FORMATS[4]),
+    html: hl.highlight("\\\\begin{table}"),
+  };
+})()`);
+check("tables: CSV with a quoted comma", modules?.csv === JSON.stringify([["a", "b"], ["1,2", "3"]]), modules?.csv);
+check(
+  "tables: LaTeX parsed back into rows",
+  JSON.stringify(modules?.rows) === JSON.stringify([["a", "b"], ["c", "d"]]),
+  modules?.rows,
+);
+check("tables: column spec (bars, letters)", JSON.stringify(modules?.bars) === "[0,1,2]" && JSON.stringify(modules?.aligns) === '["l","c"]', {
+  bars: modules?.bars,
+  aligns: modules?.aligns,
+});
+check("tables: number formats", modules?.formats === 5 && modules?.german === "1.234,57" && modules?.exponential === "1.234500e+3", {
+  formats: modules?.formats,
+  german: modules?.german,
+  exponential: modules?.exponential,
+});
+check("tables: code highlighting", String(modules?.html).includes('class="tk-cmd"'), modules?.html);
+
+// The designer tab, the reference page, and back to the editor.
+const designer = await ev(`(async () => {
+  window.fastexTabs.show("tables");
+  for (let i = 0; i < 40 && !document.querySelector(".tg-table"); i++) await new Promise((r) => setTimeout(r, 100));
+  const out = {
+    cells: document.querySelectorAll("td.tg-cell").length,
+    guide: document.querySelectorAll(".tg-guide-body h2").length,
+    options: document.querySelectorAll("#fx-tables .tg-output").length,
+    code: document.querySelector(".tg-code-src")?.textContent.slice(0, 20),
+    collapsed: document.querySelector(".tg-guide")?.classList.contains("collapsed"),
+  };
+  window.fastexTabs.show("editor");
+  return out;
+})()`);
+check(
+  "tables tab: 3×3 grid, options panel and the guide",
+  designer?.cells === 9 && designer?.guide === 8 && designer?.options === 1 && /\\begin\{table\}/.test(designer?.code ?? ""),
+  designer,
+);
+
+const refs = await ev(`(async () => {
+  window.fastexTabs.show("refs");
+  const frame = document.querySelector("#fx-refs iframe");
+  for (let i = 0; i < 60 && !frame.contentDocument?.querySelector(".card"); i++) await new Promise((r) => setTimeout(r, 100));
+  const doc = frame.contentDocument;
+  const out = { src: frame.getAttribute("src"), cards: doc?.querySelectorAll(".card").length ?? 0, groups: doc?.querySelectorAll(".group-title").length ?? 0 };
+  window.fastexTabs.show("editor");
+  return out;
+})()`);
+check(
+  "reference tab: the bundled page loads",
+  refs?.src === "resources/useful.html" && refs?.cards === 27 && refs?.groups === 7,
+  refs,
+);
+
+// Optional: a keystroke reaches the PDF. Edits the open document.
+if (typeset) {
+  const token = "ZZPHITEXVERIFYZZ";
+  const edit = await ev(`(() => {
+    const v = document.querySelector(".cm-content")?.cmView?.view;
+    if (!v) return { error: "no editor" };
+    const t = v.state.doc.toString();
+    const opener = "\\\\begin{document}";
+    const b = t.indexOf(opener);
+    if (b < 0) return { error: "no document body" };
+    const i = b + opener.length;
+    v.dispatch({ changes: { from: i, to: i, insert: "\\n" + ${JSON.stringify(token)} + "\\n" } });
+    return { at: i };
+  })()`);
+  let seen = false;
+  for (let i = 0; i < 45 && !seen; i++) {
+    await sleep(1000);
+    seen = await ev(`(async () => {
+      const s = window.__phitexSession;
+      if (!s) return false;
+      const r = await s.core.request({ op: "frame", page: 0, scale: 1 });
+      const text = (r.json?.text ?? []).map((l) => l.text).join(" ");
+      return text.includes(${JSON.stringify(token)});
+    })()`);
+  }
+  check("typeset: a keystroke reaches the PDF", seen, edit);
+}
+
+check("no uncaught exceptions", exceptions.length === 0, exceptions.slice(0, 3));
+
+ws.close();
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${failed.length ? `VERIFY FAILED (${failed.length}/${results.length})` : `VERIFY OK (${results.length} checks)`}`);
+process.exit(failed.length ? 1 : 0);

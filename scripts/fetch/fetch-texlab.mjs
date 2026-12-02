@@ -5,9 +5,9 @@
 // The download is cached in .cache/texlab/ and its SHA256 is checked. If the
 // target binary already exists, this is a no-op (useful offline).
 //
-//   node scripts/fetch-texlab.mjs
-//   node scripts/fetch-texlab.mjs --force
-//   FASTEX_TEXLAB=path/to/texlab.exe node scripts/fetch-texlab.mjs
+//   node scripts/fetch/fetch-texlab.mjs
+//   node scripts/fetch/fetch-texlab.mjs --force
+//   FASTEX_TEXLAB=path/to/texlab.exe node scripts/fetch/fetch-texlab.mjs
 
 import { execFileSync } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -20,7 +20,7 @@ const URL = `https://github.com/latex-lsp/texlab/releases/download/v${VERSION}/$
 const SHA256 = "cb028d44c3d2b85d36a2ed52d41a0ff43a341b1f04c500c56c4524c4eb72b316";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const project = path.resolve(here, "..");
+const project = path.resolve(here, "..", "..");
 const force = process.argv.includes("--force");
 const cache = path.join(project, ".cache", "texlab");
 const zipPath = path.join(cache, ASSET);

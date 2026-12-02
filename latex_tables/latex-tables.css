@@ -1,0 +1,1565 @@
+/* The LaTeX table designer: a copy of the TablesGenerator "latex_tables" page
+   (menu bar, icon toolbar, cell grid, first-steps block, result code, output
+   options) with the page's own fonts bundled locally.
+   Everything is scoped to #fx-tables so nothing leaks into the app around it. */
+
+@font-face {
+  font-family: Quicksand;
+  src: url(assets/fonts/quicksand-400.woff2) format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url(assets/fonts/jetbrains-mono.woff2) format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+#fx-tables {
+  position: fixed;
+  inset: var(--fx-chrome-h, 38px) 0 0 0;
+  z-index: 55;
+  overflow: auto;
+  background: #f7f7f7;
+  color: #333;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+#fx-tables[hidden] {
+  display: none;
+}
+#fx-tables,
+#fx-tables * {
+  box-sizing: border-box;
+}
+#fx-tables a {
+  color: #08c;
+  text-decoration: none;
+}
+#fx-tables a:hover {
+  text-decoration: underline;
+}
+
+.tg-page {
+  padding: 0 20px 40px;
+}
+
+/* ------------------------------------------------------------- menu bar */
+
+.tg-menubar {
+  display: flex;
+  align-items: stretch;
+  padding: 9px 0 0;
+  height: 41px;
+}
+
+.tg-menu {
+  position: relative;
+}
+
+.tg-menu-toggle {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  font: 400 15.5px/32px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  cursor: pointer;
+}
+.tg-menu-toggle:hover,
+.tg-menu.open .tg-menu-toggle {
+  color: #000;
+}
+.tg-menu-toggle:focus-visible {
+  outline: 2px solid #1976d2;
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.tg-caret {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid #666;
+}
+.tg-menu.open .tg-caret {
+  border-top-color: #333;
+}
+
+.tg-menu-pop {
+  position: fixed;
+  z-index: 80;
+  min-width: 206px;
+  padding: 4px 0;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+  background-clip: padding-box;
+}
+
+.tg-menu-item {
+  all: unset;
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 20px 4px 44px;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tg-menu-item:hover:not(.disabled) {
+  background: #edf3fb;
+  color: #333;
+}
+.tg-menu-item.disabled {
+  color: #999;
+  cursor: default;
+}
+
+.tg-mi-icon {
+  position: absolute;
+  left: 20px;
+  width: 14px;
+  text-align: center;
+  color: #5d6778;
+  font-size: 14px;
+  line-height: 20px;
+}
+.tg-menu-item:hover:not(.disabled) .tg-mi-icon {
+  color: #1562ae;
+}
+.tg-menu-item.disabled .tg-mi-icon {
+  color: #bbb;
+}
+
+.tg-mi-label {
+  flex: 1 1 auto;
+}
+
+.tg-mi-key {
+  margin-left: auto;
+  padding-left: 32px;
+  color: #777;
+  font-size: 13px;
+}
+
+.tg-sub-arrow {
+  width: 0;
+  height: 0;
+  margin-left: 14px;
+  border-left: 4px solid #999;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+}
+
+.tg-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: #eceef1;
+  border-bottom: 1px solid #fff;
+}
+
+/* -------------------------------------------------------------- toolbar */
+
+.tg-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 0 8px 4px;
+  margin: 5px 0 10px;
+  border-bottom: 1px solid #bbb;
+}
+
+.tg-group {
+  display: flex;
+  align-items: center;
+}
+.tg-group + .tg-group {
+  margin-left: 10px;
+}
+
+.tg-btn {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 39px;
+  height: 30px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  color: #333;
+  cursor: pointer;
+  font-size: 14px;
+}
+.tg-btn:hover {
+  background: #f3f4f6;
+}
+.tg-btn:active,
+.tg-btn.active {
+  background: #e8eaed;
+}
+/* Edit borders is a mode, not a toggle: the site fills it orange while on. */
+.tg-btn.mode-active {
+  background: #ff8c00;
+  transition: background-color 0.1s linear;
+}
+.tg-btn:focus-visible {
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.25);
+}
+.tg-btn.disabled,
+.tg-btn[disabled] {
+  opacity: 0.35;
+  cursor: default;
+  background: none;
+}
+
+/* The line styles of the border-editing mode, next to the border buttons. */
+.tg-border-lines[hidden] {
+  display: none;
+}
+.tg-border-line {
+  display: inline-block;
+  width: 20px;
+  border-top: 1px solid #333;
+  vertical-align: middle;
+}
+.tg-border-line-double {
+  border-top: 4px double #333;
+}
+
+/* What to do while drawing borders; the site keeps it at the toolbar's end. */
+.tg-toolbar-hint {
+  align-self: center;
+  flex: 1 1 24em;
+  order: 1;
+  padding: 0 8px 0 16px;
+  color: #777;
+  font-size: 12px;
+  line-height: 15px;
+}
+.tg-toolbar-hint[hidden] {
+  display: none;
+}
+
+.tg-icon {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  line-height: 24px;
+  font-size: 22px;
+  text-align: center;
+}
+
+/* The sprites of the original page (borders, merge, split) instead of glyphs. */
+.tg-sprite {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 21px 21px;
+}
+.tg-sprite-all-borders {
+  background-image: url(assets/icons/all-borders.svg);
+}
+.tg-sprite-no-borders {
+  background-image: url(assets/icons/no-borders.svg);
+}
+.tg-sprite-edit-borders {
+  background-image: url(assets/icons/edit-borders.svg);
+}
+.tg-sprite-merge {
+  background-image: url(assets/icons/merge-cells.svg);
+}
+.tg-sprite-split {
+  background-image: url(assets/icons/split-cells.svg);
+}
+/* Clear colours: the tint-slash drawing is wider than it is tall. */
+.tg-sprite-no-colors {
+  background-image: url(assets/icons/no-colors.svg);
+  background-size: 21px 17px;
+}
+
+/* A colour button: the glyph with the current colour underneath. */
+.tg-color {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  width: 24px;
+}
+.tg-color .tg-icon {
+  height: 20px;
+  line-height: 20px;
+  font-size: 18px;
+}
+.tg-color-bar {
+  display: block;
+  width: 16px;
+  height: 4px;
+  border-radius: 1px;
+  background: #000;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+.tg-color-bar.bg {
+  background: #6b7280;
+}
+
+/* -------------------------------------------------------------- surface */
+
+.tg-surface {
+  display: flex;
+  align-items: flex-start;
+  column-gap: 20px;
+  flex-wrap: wrap;
+  margin: 20px 0 0;
+}
+
+/* --------------------------------------------------------------- grid */
+
+.tg-grid-area {
+  position: relative;
+  flex: none;
+  padding: 0 22px 16px 0;
+}
+
+.tg-table {
+  border-collapse: collapse;
+}
+
+.tg-table td,
+.tg-table th {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 1px dotted #ccc;
+  background: none;
+  font: 400 12.6px/16px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  text-align: center;
+  vertical-align: middle;
+  font-weight: 400;
+}
+
+.tg-corner {
+  width: 25px;
+  height: 20px;
+  border: 0 !important;
+  color: #777;
+  cursor: pointer;
+}
+.tg-corner .fa {
+  font-size: 13px;
+}
+
+.tg-colhead {
+  min-width: 57px;
+  height: 20px;
+  cursor: pointer;
+  user-select: none;
+}
+.tg-colhead:hover {
+  background: #f3f4f6;
+}
+.tg-colhead.sel {
+  background: #eee;
+}
+
+.tg-rowhead {
+  width: 25px;
+  height: 42px;
+  cursor: pointer;
+  user-select: none;
+}
+.tg-rowhead:hover {
+  background: #f3f4f6;
+}
+.tg-rowhead.sel {
+  background: #eee;
+}
+
+/* Data cells: the column grows with the longest text, the cell keeps the
+   roomy 10px/5px padding the original generator uses (16px text, one 20px
+   line + 20px padding + 2 borders = 42px). */
+.tg-table td.tg-cell {
+  min-width: 57px;
+  height: 42px;
+  padding: 10px 5px;
+  font: 400 16px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  text-align: left;
+  vertical-align: middle;
+  white-space: pre;
+  cursor: cell;
+  outline: none;
+}
+.tg-cell.in-sel {
+  background: rgba(25, 118, 210, 0.09);
+}
+.tg-cell.sel {
+  outline: 2px solid #1976d2;
+  outline-offset: -1px;
+  z-index: 2;
+}
+.tg-cell.editing {
+  cursor: text;
+}
+
+.tg-add {
+  all: unset;
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #a9a9a9;
+  font: 400 17px/1 "Segoe UI", Arial, sans-serif;
+  cursor: pointer;
+}
+.tg-add:hover {
+  color: #1976d2;
+  background: rgba(25, 118, 210, 0.12);
+  border-radius: 3px;
+}
+.tg-add-col {
+  top: 0;
+  right: 0;
+  width: 22px;
+  height: 18px;
+}
+.tg-add-row {
+  bottom: 0;
+  left: 0;
+  width: 25px;
+  height: 16px;
+}
+
+/* --------------------------------------------------------- first steps */
+
+.tg-steps {
+  flex: 0 1 424px;
+  max-width: 424px;
+  margin: 0;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid #eceef1;
+  color: #555;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+}
+.tg-steps p {
+  margin: 0 0 6px;
+}
+.tg-steps p:last-child {
+  margin-bottom: 0;
+}
+.tg-steps a {
+  color: #08c;
+}
+
+/* -------------------------------------------------------------- result */
+
+.tg-result {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+}
+.tg-note {
+  padding: 5px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.tg-note strong {
+  font-weight: 700;
+}
+.tg-muted {
+  color: #999;
+}
+
+.tg-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.tg-actions .tg-btn {
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #333;
+  background: #f5f6f8;
+  border: 1px solid #c9cdd3;
+}
+.tg-actions .tg-icon {
+  width: auto;
+  height: auto;
+  line-height: 1;
+  font-size: 14px;
+}
+.tg-actions .tg-btn:hover {
+  background: #eceef1;
+}
+.tg-actions .tg-btn-success {
+  background: #43a047;
+  border-color: #43a047;
+  color: #fff;
+}
+.tg-actions .tg-btn-success:hover {
+  background: #388e3c;
+  border-color: #388e3c;
+  color: #fff;
+}
+.tg-btn-primary {
+  background: #1976d2;
+  border-color: #1976d2;
+  color: #fff;
+}
+.tg-btn-primary:hover {
+  background: #1562ae;
+  color: #fff;
+}
+.tg-btn-success {
+  background: #43a047;
+  border-color: #43a047;
+  color: #fff;
+}
+.tg-btn-success:hover {
+  background: #388e3c;
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------- code */
+
+.tg-code {
+  display: flex;
+  align-items: flex-start;
+  margin: 7px 0 8px;
+  padding: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 4px;
+  background: #fff;
+  color: #000;
+  font: 400 12.5px/20px "JetBrains Mono", ui-monospace, Consolas, monospace;
+  overflow: auto;
+  min-height: 120px;
+}
+.tg-code-lines {
+  flex: none;
+  width: 30px;
+  margin-right: 12px;
+  padding-right: 3px;
+  border-right: 1px solid #ababab;
+  color: #999;
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+}
+.tg-code-src {
+  flex: 1 1 auto;
+  white-space: pre;
+  font: inherit;
+}
+
+.tk-cmd {
+  color: #007700;
+}
+.tk-arg {
+  color: #990055;
+}
+.tk-opt {
+  color: #808080;
+}
+.tk-p {
+  color: #000;
+}
+
+/* ------------------------------------------------------------- options */
+
+/* The site's output options panel: a 36px header over groups of choices, each
+   label above its controls and each group separated by a hairline. */
+.tg-output {
+  margin: 0 0 20px;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: #333;
+}
+
+.tg-output-head {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+}
+.tg-output-toggle {
+  all: unset;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: baseline;
+  padding: 8px 12px;
+  font: 700 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  text-align: left;
+  cursor: pointer;
+}
+.tg-output-toggle .tg-caret {
+  flex: none;
+  width: 0;
+  height: 0;
+  margin: 8px 4px 0 0;
+  border-top: 4px solid #333;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  transition: transform 0.15s;
+}
+.tg-output.collapsed .tg-output-toggle .tg-caret {
+  transform: rotate(-90deg);
+}
+.tg-output-toggle:focus-visible {
+  outline: 2px solid #1976d2;
+  outline-offset: -2px;
+}
+.tg-output-summary {
+  margin-left: 12px;
+  font-weight: 400;
+  color: #777;
+}
+.tg-output-reset {
+  all: unset;
+  flex: none;
+  margin: 0 8px;
+  padding: 2px 4px;
+  font-size: 14px;
+  color: #1976d2;
+  cursor: pointer;
+}
+.tg-output-reset:hover {
+  text-decoration: underline;
+}
+
+.tg-output-groups {
+  padding: 0 12px 2px;
+}
+.tg-output-group {
+  padding: 7px 0;
+  border-top: 1px solid #eceef1;
+}
+.tg-output-group-label {
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+}
+.tg-output-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 24px;
+}
+.tg-output-break {
+  flex-basis: 100%;
+  height: 0;
+}
+.tg-output-option {
+  display: flex;
+  align-items: baseline;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.tg-output-option input {
+  margin: 0 6px 0 0;
+  vertical-align: -2px;
+}
+.tg-output-option-label {
+  flex: none;
+  margin-right: 10px;
+}
+.tg-output-choices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+.tg-output-choice {
+  display: inline-flex;
+  align-items: baseline;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: #333;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tg-output-choice.disabled {
+  color: #999;
+  cursor: default;
+}
+.tg-output-choice input {
+  margin: 0 6px 0 0;
+  vertical-align: -2px;
+}
+.tg-output-text {
+  flex: 0 1 16em;
+  max-width: 40em;
+}
+.tg-output-text input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 3px 8px;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  font: 400 13px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  background: #fff;
+}
+.tg-output-text input:focus {
+  border-color: #1976d2;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.25);
+}
+.tg-output-hint {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 18px;
+  color: #777;
+}
+.tg-output-hint code {
+  padding: 0 3px;
+  font-size: 11px;
+  color: #333;
+  background: #f5f6f8;
+  border: 0;
+  border-radius: 2px;
+}
+.tg-output-hint code {
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+
+/* Text inputs of the dialogs keep their own compact look. */
+.tg-opt-text {
+  flex: 1 1 100%;
+  margin-top: 4px;
+  padding: 3px 8px;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  font: 400 13px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  background: #fff;
+}
+.tg-opt-text:focus {
+  border-color: #1976d2;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.25);
+}
+
+/* ---------------------------------------------------------------- guide */
+
+/* The "LaTeX Tables Generator" help block: the site draws it as a grey band
+   the width of the page, its text in a 46em column. Clicking the heading
+   folds it away, the way "Output options" folds. */
+.tg-guide {
+  margin: 24px -20px -40px;
+  padding: 0 30px 25px;
+  background: #f7f7f7;
+  font-size: 16px;
+  color: #333;
+}
+
+.tg-guide-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 758px;
+  /* The caret hangs into the band's padding, so the heading lines up with the
+     text below it, as the site's h1 does. */
+  margin: 10px 0 10px -22px;
+  font: 400 31.5px/40px Quicksand, Arial, sans-serif;
+  letter-spacing: -1px;
+  color: #555;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+.tg-guide-title:focus-visible {
+  outline: 2px solid #1976d2;
+  outline-offset: 2px;
+}
+.tg-guide-title em {
+  color: #cc333f;
+  font-style: normal;
+}
+.tg-guide-caret {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-top: 7px solid #888;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  transition: transform 0.15s;
+}
+.tg-guide.collapsed .tg-guide-caret {
+  transform: rotate(-90deg);
+}
+
+.tg-guide-body {
+  max-width: 46em;
+}
+.tg-guide-body[hidden] {
+  display: none;
+}
+.tg-guide-body h2 {
+  margin: 36px 0 14px;
+  font-size: 140%;
+  font-weight: 400;
+  line-height: 1.25;
+  color: #333;
+}
+.tg-guide-body p {
+  margin: 0 0 10px;
+  line-height: 1.65;
+}
+.tg-guide-body ol,
+.tg-guide-body ul {
+  margin: 0 0 12px 24px;
+  padding: 0;
+}
+.tg-guide-body li {
+  margin: 6px 0;
+  line-height: 1.65;
+}
+.tg-guide-body dl {
+  margin: 16px 0 20px;
+}
+.tg-guide-body dt {
+  margin-top: 16px;
+  font-weight: 700;
+  line-height: 1.65;
+}
+.tg-guide-body dd {
+  margin: 2px 0 0;
+  line-height: 1.65;
+}
+.tg-guide-body code {
+  padding: 1px 4px;
+  font: 400 13.6px/1.3 "JetBrains Mono", ui-monospace, Consolas, monospace;
+  color: #24425f;
+  background: #f3f6fa;
+  border: 1px solid #e6eaef;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.tg-guide-body a {
+  color: #0088cc;
+  text-decoration: none;
+}
+.tg-guide-body a:hover {
+  color: #005580;
+  text-decoration: underline;
+}
+.tg-guide-body strong {
+  font-weight: 700;
+}
+
+/* --------------------------------------------------------------- toast */
+
+#fx-tables .tg-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  z-index: 90;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #333;
+  color: #fff;
+  font-size: 13px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+}
+#fx-tables .tg-toast.bad {
+  background: #b3261e;
+}
+#fx-tables .tg-toast[hidden] {
+  display: none;
+}
+
+/* --------------------------------------------------------------- modal */
+
+.tg-modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10vh 20px 20px;
+  overflow: auto;
+  background: rgba(0, 0, 0, 0.45);
+}
+.tg-modal {
+  width: 560px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+  background-clip: padding-box;
+  color: #333;
+  overflow: hidden;
+}
+.tg-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px 20px;
+}
+.tg-modal h2 {
+  margin: 0;
+  font: 600 18px/28px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+}
+.tg-modal-close {
+  all: unset;
+  width: 28px;
+  height: 28px;
+  margin: 0 -6px 0 8px;
+  border-radius: 4px;
+  font: 400 22px/28px Quicksand, "Segoe UI", Arial, sans-serif;
+  text-align: center;
+  color: #000;
+  opacity: 0.4;
+  cursor: pointer;
+}
+.tg-modal-close:hover {
+  background: rgba(0, 0, 0, 0.06);
+  opacity: 0.75;
+}
+.tg-modal-body {
+  padding: 6px 20px 16px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+.tg-modal p,
+.tg-modal li {
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+}
+.tg-modal p {
+  margin: 0 0 10px;
+}
+.tg-modal .tg-muted {
+  color: #999;
+}
+.tg-modal ul {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+.tg-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid #eceef1;
+}
+.tg-modal-foot .tg-btn,
+.tg-modal .tg-btn {
+  height: auto;
+  padding: 4px 12px;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  color: #333;
+  background: #fff;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+}
+.tg-modal .tg-btn:hover {
+  background: #f3f4f6;
+  border-color: #aeb3ba;
+}
+.tg-modal .tg-btn-primary {
+  color: #fff;
+  background: #1976d2;
+  border-color: #1976d2;
+}
+.tg-modal .tg-btn-primary:hover {
+  color: #fff;
+  background: #1562ae;
+  border-color: #1562ae;
+}
+.tg-modal-body.tg-paste-body {
+  height: 500px;
+  max-height: 400px;
+}
+.tg-modal kbd {
+  display: inline-block;
+  min-width: 12px;
+  padding: 0 5px;
+  border: 1px solid #c9cdd3;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: #fff;
+  color: #333;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+}
+.tg-shortcuts {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 10px;
+}
+.tg-shortcuts th,
+.tg-shortcuts td {
+  padding: 3px 0;
+  text-align: left;
+  vertical-align: top;
+  font: 400 14px/18px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+}
+.tg-shortcuts th {
+  padding-right: 16px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.tg-shortcuts tr + tr {
+  border-top: 1px solid #eceef1;
+}
+
+/* ------------------------------------------------------- paste special */
+
+.tg-modal-wide {
+  width: 800px;
+}
+.tg-paste-special p {
+  margin: 0 0 5px;
+}
+.tg-sep-panel {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin: 0 0 15px;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+}
+.tg-sep-group {
+  display: flex;
+}
+.tg-sep-btn {
+  all: unset;
+  padding: 3px 8px;
+  border: 1px solid #c9cdd3;
+  border-left: none;
+  background: #fff;
+  color: #333;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  cursor: pointer;
+}
+.tg-sep-btn:hover {
+  background: #f3f4f6;
+}
+.tg-sep-btn:first-child {
+  margin-left: 10px;
+  border-left: 1px solid #c9cdd3;
+  border-radius: 4px 0 0 4px;
+}
+.tg-sep-btn:last-child {
+  margin-right: 10px;
+  border-radius: 0 4px 4px 0;
+}
+.tg-sep-btn.checked,
+.tg-sep-btn.checked:hover {
+  background: #1976d2;
+  border-color: #1976d2;
+  color: #fff;
+}
+.tg-sep-panel input[type="text"] {
+  max-width: 120px;
+  height: 2em;
+  padding: 0 0.5em;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  background: #fff;
+  color: #333;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+}
+.tg-sep-panel input[type="text"]:disabled {
+  background: #f3f4f6;
+  color: #999;
+}
+.tg-sep-panel input[type="checkbox"] {
+  margin: 0 5px 0 10px;
+}
+.tg-sep-panel label {
+  margin: 0;
+  cursor: pointer;
+}
+.tg-pick {
+  max-height: 200px;
+  width: auto;
+  padding: 3px;
+  overflow: auto;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  background: #fff;
+  font: 400 18px/22px "JetBrains Mono", ui-monospace, Consolas, monospace;
+  white-space: nowrap;
+}
+.tg-pick-line {
+  display: block;
+}
+.tg-pick span {
+  box-sizing: border-box;
+  display: inline-block;
+  min-width: 10px;
+  max-width: 20px;
+  margin: 2px 0;
+  padding: 2px 0;
+  border-top: 1px solid #a9a9a9;
+  border-bottom: 1px solid #a9a9a9;
+  text-align: center;
+  cursor: pointer;
+  white-space: pre;
+  user-select: none;
+}
+.tg-pick span:first-child {
+  border-left: 1px solid #a9a9a9;
+}
+.tg-pick span:last-child {
+  border-right: 1px solid #a9a9a9;
+}
+.tg-pick span:hover {
+  background: #dde9f8;
+}
+.tg-pick span.pick {
+  border: 1px solid #a9a9a9;
+  border-top-color: #fff;
+  border-bottom-color: #fff;
+  color: #a9a9a9;
+}
+.tg-pick span.pick:hover {
+  background: #fff;
+  border-left-color: #fff;
+  border-right-color: #fff;
+}
+.tg-preview {
+  max-height: 200px;
+  overflow: auto;
+}
+.tg-preview-table {
+  border-collapse: collapse;
+  background: #fff;
+}
+.tg-preview-table td {
+  padding: 2px 5px;
+  border: 1px solid #c9cdd3;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+}
+.tg-paste-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.tg-paste-target {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: auto;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  background: #fff;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  outline: 0;
+  white-space: pre-wrap;
+}
+.tg-dialog-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tg-dialog-stack p {
+  margin: 0;
+}
+.tg-dialog-grid {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.tg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 120px;
+  font-size: 13px;
+  color: #555;
+}
+.tg-field .tg-opt-text {
+  width: 120px;
+  margin-top: 0;
+}
+.tg-dialog-text {
+  width: 98%;
+  padding: 4px 6px;
+  margin-bottom: 10px;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  font: 400 14px/20px "JetBrains Mono", ui-monospace, Consolas, monospace;
+  color: #333;
+  background: #fff;
+  resize: both;
+}
+.tg-dialog-text:focus {
+  border-color: #1976d2;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.25);
+}
+.tg-modal code {
+  padding: 2px 4px;
+  border: 1px solid #e1e1e8;
+  border-radius: 3px;
+  background: #f7f7f9;
+  color: #d14;
+  font: 400 12px/20px "JetBrains Mono", ui-monospace, Consolas, monospace;
+  white-space: nowrap;
+}
+.tg-import-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+}
+.tg-import-file input[type="file"] {
+  max-width: 100%;
+  font: 400 13px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+}
+.tg-modal .tg-import-note {
+  padding-top: 10px;
+  color: #3a87ad;
+}
+.tg-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow: auto;
+}
+.tg-sheet-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  cursor: pointer;
+}
+.tg-sheet-list input {
+  margin: 0;
+}
+
+/* ------------------------------------------------------ number formats */
+
+.tg-mi-icon.tg-mi-menu-number-format {
+  height: 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'%3E%3Ctext x='6.5' y='10.5' text-anchor='middle' font-family='Arial,sans-serif' font-size='10' font-weight='700' letter-spacing='-.5' fill='%23333'%3E1.0%3C/text%3E%3C/svg%3E")
+    center / 13px 13px no-repeat;
+}
+.tg-mi-icon.tg-mi-menu-all-borders {
+  height: 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' fill='none'%3E%3Cpath d='M.5 0v13M6.5 0v13M12.5 0v13' stroke='%23333'/%3E%3Cpath d='M0 .5h13M0 6.5h13M0 12.5h13' stroke='%23333'/%3E%3C/svg%3E")
+    center / 13px 13px no-repeat;
+}
+.tg-mi-icon.tg-mi-menu-vertical-borders {
+  height: 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' fill='none'%3E%3Cpath d='M.5 0v13M6.5 0v13M12.5 0v13' stroke='%23333'/%3E%3Cpath d='M0 .5h13M0 6.5h13M0 12.5h13' stroke='%23999' stroke-dasharray='1 1'/%3E%3C/svg%3E")
+    center / 13px 13px no-repeat;
+}
+.tg-mi-icon.tg-mi-menu-horizontal-borders {
+  height: 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' fill='none'%3E%3Cpath d='M.5 0v13M6.5 0v13M12.5 0v13' stroke='%23999' stroke-dasharray='1 1'/%3E%3Cpath d='M0 .5h13M0 6.5h13M0 12.5h13' stroke='%23333'/%3E%3C/svg%3E")
+    center / 13px 13px no-repeat;
+}
+.tg-mi-icon.tg-mi-menu-no-borders {
+  height: 20px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13' fill='none'%3E%3Cpath d='M.5 0v13M6.5 0v13M12.5 0v13' stroke='%23999' stroke-dasharray='1 1'/%3E%3Cpath d='M0 .5h13M0 6.5h13M0 12.5h13' stroke='%23999' stroke-dasharray='1 1'/%3E%3C/svg%3E")
+    center / 13px 13px no-repeat;
+}
+
+/* --------------------------------------------------------------- set size */
+
+.tg-size-pop {
+  padding: 0;
+}
+.tg-size-chooser {
+  position: relative;
+  margin: 5px 10px;
+}
+.tg-size-grid {
+  border-collapse: separate;
+  border-spacing: 3px;
+}
+.tg-size-grid td {
+  box-sizing: border-box;
+  width: 10px;
+  min-width: 10px;
+  height: 10px;
+  line-height: 10px;
+  border: 1px solid #c9cdd3;
+  border-radius: 2px;
+  cursor: pointer;
+  padding: 0;
+}
+.tg-size-grid td.filled {
+  background: #e8eaed;
+}
+.tg-size-grid td.hover {
+  background: rgba(25, 118, 210, 0.18);
+  border-color: rgba(25, 118, 210, 0.55);
+}
+.tg-size-grid td.selected {
+  border-color: #1976d2;
+}
+.tg-size-grid td.hover.filled {
+  background: rgba(25, 118, 210, 0.35);
+}
+.tg-size-form {
+  margin: 5px 0 0 3px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+}
+.tg-size-form input {
+  box-sizing: border-box;
+  width: 30px;
+  height: 18px;
+  padding: 1px 4px;
+  margin: 0;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  background: #fff;
+  color: #333;
+  font: 400 13px/16px Quicksand, "Segoe UI", Arial, sans-serif;
+}
+.tg-size-form input:focus {
+  border-color: #1976d2;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.25);
+}
+
+.tg-num-menu {
+  padding: 4px 0;
+  min-width: 240px;
+}
+.tg-num-item {
+  display: flex;
+  align-items: center;
+  min-width: 220px;
+  padding: 4px 10px 4px 20px;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tg-num-item:hover {
+  background: #edf3fb;
+}
+.tg-num-sample {
+  flex: 1;
+  font: 700 14px/20px "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+.tg-num-item em {
+  display: none;
+  align-self: center;
+  padding-left: 5px;
+  font-size: 13px;
+  font-style: normal;
+  color: #333;
+}
+.tg-num-item:hover em {
+  display: inline-block;
+}
+.tg-num-btn {
+  all: unset;
+  align-self: center;
+  display: inline-block;
+  box-sizing: border-box;
+  height: 20px;
+  margin-left: 5px;
+  padding: 0 6px;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  font: 400 13px/18px Quicksand, "Segoe UI", Arial, sans-serif;
+  text-align: center;
+  cursor: pointer;
+}
+.tg-num-btn:hover {
+  background: #1976d2;
+  border-color: #1976d2;
+  color: #fff;
+}
+
+/* ----------------------------------------------------- find and replace */
+
+.tg-fr {
+  position: fixed;
+  inset: 0;
+  z-index: 94;
+}
+.tg-fr[hidden] {
+  display: none;
+}
+.tg-fr-wrap {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.tg-fr-body {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  width: 600px;
+  max-width: calc(100vw - 20px);
+  padding: 0 20px 16px;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+  background-clip: padding-box;
+  color: #333;
+  user-select: none;
+}
+.tg-fr-head {
+  padding: 14px 0 4px;
+  cursor: move;
+}
+.tg-fr-head h2 {
+  margin: 0;
+  font: 600 18px/28px Quicksand, "Segoe UI", Arial, sans-serif;
+  color: #333;
+}
+.tg-fr-row {
+  display: flex;
+  margin: 10px 0 0;
+}
+.tg-fr-row label {
+  display: flex;
+  flex: 1;
+  user-select: auto;
+}
+.tg-fr-row label span {
+  align-self: baseline;
+  width: 10em;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+}
+.tg-fr-row label input {
+  align-self: baseline;
+  box-sizing: border-box;
+  flex: 1;
+  height: 2em;
+  margin: 0;
+  padding: 0 0.5em;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  box-shadow: none;
+  background: #fff;
+  color: #333;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+}
+.tg-fr-row label input:focus {
+  border-color: #1976d2;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.25);
+}
+.tg-fr-row label input[type="checkbox"] {
+  flex: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+}
+.tg-fr-inline-text {
+  width: auto !important;
+  margin: 0 5px;
+}
+.tg-fr-end {
+  justify-content: flex-end;
+}
+.tg-fr .tg-btn {
+  height: auto;
+  padding: 4px 12px;
+  border: 1px solid #c9cdd3;
+  border-radius: 4px;
+  color: #333;
+  background: #fff;
+  font: 400 14px/20px Quicksand, "Segoe UI", Arial, sans-serif;
+}
+.tg-fr .tg-btn:hover {
+  background: #f3f4f6;
+  border-color: #aeb3ba;
+}
+.tg-fr .tg-btn + .tg-btn {
+  margin-left: 8px;
+}
+
+/* ------------------------------------------------------------ palettes */
+
+.tg-palette {
+  min-width: 0;
+  padding: 8px;
+}
+.tg-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 22px);
+  gap: 4px;
+}
+.tg-swatch {
+  all: unset;
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+}
+.tg-swatch:hover {
+  box-shadow: 0 0 0 2px rgba(25, 118, 210, 0.45);
+}
+.tg-palette .tg-menu-item {
+  margin-top: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+
+/* Drawing borders: the whole grid becomes a target for cell edges, and the
+   edge under the pointer gets the site's red preview line. */
+.tg-grid-area.border-mode .tg-cell {
+  cursor: crosshair;
+}
+.tg-grid-area.border-mode.edge-hover .tg-cell {
+  cursor: pointer;
+}
+.tg-edge-hint {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+}
+.tg-edge-hint[hidden] {
+  display: none;
+}

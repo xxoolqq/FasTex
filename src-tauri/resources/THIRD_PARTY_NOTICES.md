@@ -36,6 +36,13 @@ that URL.
 
 MathLive provides the formula editor tab. It is not modified by FasTex.
 
+## Font Awesome 3.2.1 (icon webfont)
+
+- Project: <https://fontawesome.com/>
+- License: SIL Open Font License 1.1 (the font), MIT (the CSS class names)
+- Bundled as `latex_tables/assets/fonts/fontawesome-webfont.woff`, used by the
+  LaTeX table designer's toolbar and menus.
+
 ## PhiTeX / PhiTeX-frontends
 
 The FasTex web build contains the PhiTeX engine and frontend, licensed under

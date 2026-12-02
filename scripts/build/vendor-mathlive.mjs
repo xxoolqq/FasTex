@@ -5,16 +5,16 @@
 // so everything MathLive needs offline has to live under `web/` before the
 // Tauri build embeds it.
 //
-//   node scripts/vendor-mathlive.mjs
-//   node scripts/vendor-mathlive.mjs --web web
-//   node scripts/vendor-mathlive.mjs --src node_modules/mathlive
+//   node scripts/build/vendor-mathlive.mjs
+//   node scripts/build/vendor-mathlive.mjs --web web
+//   node scripts/build/vendor-mathlive.mjs --src node_modules/mathlive
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const project = path.resolve(here, "..");
+const project = path.resolve(here, "..", "..");
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(name);

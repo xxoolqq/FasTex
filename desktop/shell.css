@@ -1,0 +1,236 @@
+/* FasTex's desktop shell: the title bar (menus, page tabs, window buttons),
+   the overlay panels (table designer, MathLive, reference links) and the
+   toast. Injected into the upstream page as web/shell.css by
+   scripts/brand-web.mjs; the markup is desktop/shell.html.
+
+   The window has no native chrome: the page draws the title bar in the top
+   strip, and the app starts below it. The panels are overlays: the editor
+   stays mounted underneath and keeps its PDF canvas. */
+
+:root { --fx-chrome-h: 38px; }
+#app { inset: var(--fx-chrome-h) 0 0 0 !important; }
+
+/* ------------------------------------------------------- title bar */
+#fx-chrome {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--fx-chrome-h);
+  z-index: 70;
+  display: flex;
+  align-items: stretch;
+  background: #f2f3f5;
+  color: #333;
+  border-bottom: 1px solid #dcdfe3;
+  font: 400 13px/1.4 ui-sans-serif, "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Menu buttons share the tabs' geometry and line box (bottom-seated, 1px
+   top border, content box centred at y=23, inherited 1.4 line-height) so
+   menu and tab labels sit on one baseline. */
+.fx-menus {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  padding: 0 6px;
+}
+.fx-menu-btn {
+  all: unset;
+  display: flex;
+  align-items: center;
+  box-sizing: content-box;
+  height: 30px;
+  padding: 0 10px;
+  border-top: 1px solid transparent;
+  border-radius: 4px 4px 0 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.fx-menu-btn:hover,
+.fx-menu-btn[aria-expanded="true"] { background: #e3e5e9; }
+.fx-menu-btn:focus-visible { outline: 2px solid #1976d2; outline-offset: -2px; }
+
+/* ------------------------------------------------------------- page tabs */
+#fxtabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  margin-left: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.fx-tab {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 0 8px 0 12px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  color: #7b8290;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fx-tab:hover { background: #e7e9ec; color: #333; }
+.fx-tab[aria-selected="true"] {
+  background: #fff;
+  color: #1f2328;
+  border-color: #dcdfe3;
+  height: 32px;
+  margin-bottom: -1px;
+}
+.fx-tab:focus-visible { outline: 2px solid #1976d2; outline-offset: -2px; }
+.fx-tab-label { padding: 0 2px; }
+.fx-tab-close {
+  all: unset;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  color: #9aa0a8;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.fx-tab-close:hover { background: #dfe2e6; color: #333; }
+.fx-title-grip { flex: 1 1 auto; min-width: 40px; }
+
+/* -------------------------------------------------------- window buttons */
+.fx-win { display: flex; align-items: stretch; }
+.fx-win button {
+  all: unset;
+  width: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4a5058;
+  cursor: pointer;
+}
+.fx-win button:hover { background: #e3e5e9; }
+.fx-win button[data-win="close"]:hover { background: #e81123; color: #fff; }
+.fx-win svg { pointer-events: none; }
+
+/* ---------------------------------------------------------------- popup */
+.fx-pop {
+  position: fixed;
+  z-index: 90;
+  min-width: 210px;
+  padding: 4px 0;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+  font: 400 13px/1.5 ui-sans-serif, "Segoe UI", system-ui, sans-serif;
+  color: #333;
+}
+.fx-pop-item {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 18px;
+  cursor: pointer;
+  color: inherit;
+  white-space: nowrap;
+}
+.fx-pop-item:hover { background: #edf3fb; }
+.fx-pop-sep { height: 1px; margin: 4px 0; background: #eceef1; }
+.fx-pop-check { width: 14px; flex: none; color: #1976d2; font-size: 12px; }
+.fx-pop-label { flex: 1 1 auto; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #fx-chrome { background: #1b1f24; color: #e6e8eb; border-color: #2b3138; }
+  :root:not([data-theme="light"]) .fx-menu-btn:hover,
+  :root:not([data-theme="light"]) .fx-menu-btn[aria-expanded="true"],
+  :root:not([data-theme="light"]) .fx-tab:hover,
+  :root:not([data-theme="light"]) .fx-win button:hover { background: #262c33; color: #e6e8eb; }
+  :root:not([data-theme="light"]) .fx-tab { color: #8b939c; }
+  :root:not([data-theme="light"]) .fx-tab[aria-selected="true"] { background: #12161a; color: #eef1f4; border-color: #2b3138; }
+  :root:not([data-theme="light"]) .fx-tab-close:hover { background: #2b3138; color: #e6e8eb; }
+  :root:not([data-theme="light"]) .fx-win button { color: #c3c9d1; }
+  :root:not([data-theme="light"]) .fx-pop { background: #1b1f24; border-color: #2b3138; color: #e6e8eb; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+  :root:not([data-theme="light"]) .fx-pop-item:hover { background: #262c33; }
+  :root:not([data-theme="light"]) .fx-pop-sep { background: #2b3138; }
+}
+
+/* --------------------------------------------------------------- panels */
+.fx-panel[hidden] { display: none; }
+#fx-mathlive {
+  position: fixed;
+  inset: var(--fx-chrome-h) 0 0 0;
+  z-index: 55;
+  overflow: auto;
+  background: var(--bg);
+}
+#fx-refs {
+  position: fixed;
+  inset: var(--fx-chrome-h) 0 0 0;
+  z-index: 55;
+  background: #f5f7fa;
+}
+#fx-refs iframe { display: block; width: 100%; height: 100%; border: 0; }
+
+/* MathLive panel */
+.fx-wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 28px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fx-title { margin: 0; font-size: 15px; font-weight: 600; }
+.fx-sub { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.fx-card { border: 1px solid var(--line); border-radius: 10px; padding: 18px; background: var(--bg); }
+.fx-field { display: block; width: 100%; min-height: 74px; font-size: 26px; border-radius: 8px; }
+.fx-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fx-btn {
+  all: unset;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--fg);
+  cursor: pointer;
+}
+.fx-btn:hover { border-color: var(--muted); }
+.fx-btn:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+.fx-btn.go { background: var(--fg); border-color: var(--fg); }
+.fx-btn.go span { color: var(--bg); }
+.fx-out {
+  margin: 0;
+  padding: 12px 14px;
+  min-height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.06);
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--fg);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.fx-note { color: var(--faint); font-size: 11px; }
+
+/* ---------------------------------------------------------------- toast */
+#fx-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 70;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 12px;
+}
+#fx-toast.bad { background: #b3261e; color: #fff; }
+#fx-toast[hidden] { display: none; }

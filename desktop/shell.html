@@ -1,0 +1,32 @@
+<!-- FasTex's desktop shell, injected before </body> by scripts/brand-web.mjs
+     (styled by desktop/shell.css, driven by desktop/app-tabs.js and
+     mathlive-tab.js). Menus and tabs are filled in by script. -->
+<div id="fx-chrome" role="banner">
+  <div class="fx-menus" id="fx-menus" role="menubar" aria-label="主菜单"></div>
+  <nav id="fxtabs" role="tablist" aria-label="页面"></nav>
+  <div class="fx-title-grip"></div>
+  <div class="fx-win" id="fx-win"></div>
+</div>
+<div id="fx-tables" class="fx-panel" role="tabpanel" aria-label="LaTeX 表格设计" hidden></div>
+<div id="fx-mathlive" class="fx-panel" role="tabpanel" aria-label="MathLive 公式编辑器" hidden>
+  <div class="fx-wrap">
+    <h1 class="fx-title">MathLive 公式编辑器</h1>
+    <p class="fx-sub">WYSIWYG 数学输入，输出 LaTeX、MathML、MathJSON。<br>由 <a href="https://mathlive.io/" target="_blank" rel="noreferrer">MathLive</a>（MIT）离线提供，断网也能用。</p>
+    <div class="fx-card">
+      <div id="fx-mf-host"></div>
+    </div>
+    <div class="fx-row">
+      <button type="button" class="fx-btn go" id="fx-insert"><span>插入到光标处</span></button>
+      <button type="button" class="fx-btn" id="fx-copy">复制 LaTeX</button>
+      <span class="fx-note">Ctrl+Enter 也可以插入</span>
+    </div>
+    <div class="fx-card">
+      <p class="fx-note" style="margin:0 0 8px">LaTeX</p>
+      <pre class="fx-out" id="fx-latex"></pre>
+    </div>
+  </div>
+</div>
+<div id="fx-refs" class="fx-panel" role="tabpanel" aria-label="参考资源" hidden>
+  <iframe title="参考资源" data-src="resources/useful.html"></iframe>
+</div>
+<div id="fx-toast" role="status" aria-live="polite" hidden></div>
