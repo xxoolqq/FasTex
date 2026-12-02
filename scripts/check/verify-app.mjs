@@ -120,6 +120,76 @@ const foreign = await fetch(`http://127.0.0.1:17817/api/desktop/menu-state`, {
 check("api: the page's own request is served", served === 200, served);
 check("api: another site's request is refused", foreign === 403, foreign);
 
+// The preferences sheet: 帮助 → 偏好设置… opens a modal with a category column
+// on the left and the selected category's settings on the right. The engine
+// choice is saved through /api/desktop/prefs and published for new documents.
+const prefs = await ev(`(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const before = await (await fetch("/api/desktop/prefs")).json();
+
+  const help = [...document.querySelectorAll(".fx-menu-btn")].find((b) => b.textContent === "帮助");
+  help.click();
+  await wait(200);
+  const item = [...document.querySelectorAll(".fx-pop-item")].find((b) => b.textContent.includes("偏好设置"));
+  if (!item) return { error: "no preferences item" };
+  item.click();
+  await wait(700);
+
+  const back = document.querySelector(".fx-modal-back");
+  const sheet = document.querySelector(".fx-prefs");
+  const nav = sheet?.querySelector(".fx-prefs-nav")?.getBoundingClientRect();
+  const pane = sheet?.querySelector(".fx-prefs-pane")?.getBoundingClientRect();
+  const opened = {
+    visible: Boolean(back) && !back.hidden,
+    title: sheet?.querySelector("h2")?.textContent,
+    categories: [...(sheet?.querySelectorAll(".fx-prefs-tab") ?? [])].map((b) => b.textContent),
+    selected: sheet?.querySelector(".fx-prefs-tab")?.getAttribute("aria-selected"),
+    engines: [...(sheet?.querySelectorAll("#fx-pref-engine option") ?? [])].map((o) => o.value),
+    engine: sheet?.querySelector("#fx-pref-engine")?.value,
+    // Left column beside the right pane, not stacked.
+    columns: Boolean(nav && pane) && pane.left >= nav.right - 1,
+  };
+
+  // Choose another engine, then put the old one back.
+  const select = sheet.querySelector("#fx-pref-engine");
+  const other = before.defaultEngine === "xelatex" ? "pdflatex" : "xelatex";
+  select.value = other;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(600);
+  const saved = await (await fetch("/api/desktop/prefs")).json();
+  const published = window.fastexPrefs?.defaultEngine;
+
+  select.value = before.defaultEngine;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(600);
+  const restored = await (await fetch("/api/desktop/prefs")).json();
+
+  // Escape closes it.
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await wait(200);
+  const closed = document.querySelector(".fx-modal-back")?.hidden === true;
+
+  return { ...opened, other, savedEngine: saved.defaultEngine, published, restoredEngine: restored.defaultEngine, closed };
+})()`);
+check(
+  "preferences: 帮助 → 偏好设置 opens a two-column sheet",
+  prefs?.visible === true &&
+    prefs?.title === "偏好设置" &&
+    JSON.stringify(prefs?.categories) === JSON.stringify(["通用"]) &&
+    prefs?.selected === "true" &&
+    prefs?.columns === true,
+  prefs,
+);
+check(
+  "preferences: the engine choice is saved and published",
+  JSON.stringify(prefs?.engines) === JSON.stringify(["auto", "pdflatex", "xelatex"]) &&
+    prefs?.savedEngine === prefs?.other &&
+    prefs?.published === prefs?.other &&
+    prefs?.restoredEngine === prefs?.engine &&
+    prefs?.closed === true,
+  prefs,
+);
+
 // The table designer's split modules, exercised through the page.
 const modules = await ev(`(async () => {
   const parse = await import("/panels/tables/parse.js");

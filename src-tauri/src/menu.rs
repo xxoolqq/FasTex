@@ -43,7 +43,9 @@ pub fn handle(app: &AppHandle, store: &Arc<DiskStore>, lsp: &Arc<Lsp>, id: &str)
 
         "mathlive.open" => eval(app, "window.fastexTabs?.show('mathlive')"),
 
-        "help.preferences" => preferences(app, store),
+        // The preferences sheet is drawn by the page; it reads and writes its
+        // settings through /api/desktop/prefs.
+        "help.preferences" => eval(app, "window.fastexPrefs?.open()"),
 
         "help.about" => {
             let text = format!(
@@ -155,24 +157,3 @@ fn open_project(app: &AppHandle, id: &str) {
     );
 }
 
-fn preferences(app: &AppHandle, store: &Arc<DiskStore>) {
-    let current = store.root();
-    let Some(dir) = rfd::FileDialog::new()
-        .set_title("新建文档的默认保存地址")
-        .set_directory(&current)
-        .pick_folder()
-    else {
-        return;
-    };
-    match store.relocate(dir) {
-        Ok(root) => {
-            toast(
-                app,
-                &format!("Projects now live in {}", root.display()),
-                false,
-            );
-            eval(app, "location.reload()");
-        }
-        Err(e) => toast(app, &format!("Could not change the folder: {e}"), true),
-    }
-}

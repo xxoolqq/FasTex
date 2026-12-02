@@ -29,7 +29,8 @@ src-tauri/              Tauri 2 Rust 外壳
   resources/            texlab 的 GPL / 第三方声明（随安装包分发）
   tauri.conf.json       窗口、图标、NSIS、WebView2 bootstrapper
 desktop/               桌面壳：窗口、页面、共享代码、上游补丁
-  chrome/                标题栏：chrome.html、chrome.css、tabs.js（菜单与页签）、menus.json
+  chrome/                标题栏与设置面板：chrome.html、chrome.css、tabs.js（菜单与页签）、
+                         menus.json（菜单定义）、prefs.js（偏好设置）
   panels/                每个页面一个目录，自建容器并注册到页签栏
     tables/                  LaTeX 表格设计器（生成器、解析、选项、说明板块、样式、图标）
     mathlive/                MathLive 公式编辑页
@@ -117,7 +118,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9334"
 node scripts/check/verify-app.mjs 9334
 ```
 
-检查项（默认只读，共 28 项）：
+检查项（默认只读，共 30 项）：
 
 - 标题栏与编辑器已挂载；七个菜单及每项与 `desktop/chrome/menus.json` 完全一致
 - `/api/` 只服务页面自身：页面自己的请求得 200，带别的站点 `Origin` 的请求得 403
@@ -128,6 +129,8 @@ node scripts/check/verify-app.mjs 9334
 - 表格菜单栏绘制的每一项与 `menus.js` 的结构一致，且每个动作名都有处理函数、没有多余处理函数
 - 最近表格能恢复：预置一条记录后，尺寸、文本与 booktabs 样式（`\toprule`）都生效
 - 每个页签由各自的模块注册（标题栏不列举页面）
+- 偏好设置：帮助 → 偏好设置… 打开左右两栏的模态框，左栏“通用”，右栏引擎可选并写回配置，
+  Esc 关闭；测试后恢复原值
 - 参考资源页签：`panels/refs/useful.html` 载入 27 张卡片
 - 无未捕获异常
 
@@ -153,7 +156,7 @@ node scripts/check/verify-app.mjs 9334
 | | 参考资源 | 打开“参考资源”页签（内置的 `desktop/panels/refs/useful.html`：常用 LaTeX 网址收藏，链接用默认浏览器打开） |
 | **公式** | 插入行内公式 / 行间公式 / equation 环境 / 分式 / 根式 | 在 CodeMirror 光标处插入对应 LaTeX |
 | **MathLive** | 打开公式编辑器 | 切到 MathLive 标签页（见下） |
-| **帮助** | 偏好设置… | 选择“新建文档的默认保存地址”，现有项目会一起移动过去 |
+| **帮助** | 偏好设置… | 打开设置面板：左栏“通用”，右侧可设置新建文档的默认 LaTeX 引擎与项目保存位置 |
 | | 关于 FasTex / demo.phitex.org / 文档 | 打开信息或网页 |
 
 - 菜单是 Rust 侧的 `tauri::menu` 原生菜单；
@@ -278,7 +281,8 @@ CI 的 `web` job 在构建引擎前会自动应用该 patch。0.2.1 的 `web` �
 ```
 
 - 可用 `FASTEX_PROJECTS_DIR`（兼容旧的 `PHITEX_PROJECTS_DIR`）改根目录（默认 `%USERPROFILE%\Documents\FasTex`）；
-- 也可在 **帮助 → 偏好设置…** 中选择新的项目根目录（目录需为空）；选择后现有项目会移动过去，偏好保存在 `%APPDATA%\org.fastex.desktop\preferences.json`；
+- 也可在 **帮助 → 偏好设置…** 中更改项目根目录（目录需为空）；更改后现有项目会移动过去，偏好保存在 `%APPDATA%\org.fastex.desktop\preferences.json`；
+- 同一面板的“通用”里可设置新建文档的默认引擎（Auto / pdfLaTeX / XeLaTeX），只影响之后新建或导入的文档，当前文档的引擎仍在编辑器工具栏切换；
 - `project.json` 只是元数据；`.tex`/图片以磁盘文件为准，外部编辑后重启应用会读回；
 - 删除项目会删除整个项目目录；
 - 宏包缓存、core 状态仍在 IndexedDB（`%LOCALAPPDATA%\org.fastex.desktop`），清 WebView2 数据只丢缓存，不丢项目；

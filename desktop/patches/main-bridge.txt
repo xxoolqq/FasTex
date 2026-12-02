@@ -1,3 +1,4 @@
+// @desktop-bridge — generated from desktop/patches/main-bridge.txt; edited there.
   // The native menu bar calls these (the Tauri shell evaluates one line).
   (globalThis as typeof globalThis & { phitexDesktop?: unknown }).phitexDesktop = {
     newProject: async () => {
@@ -7,7 +8,10 @@
         files: { "main.tex": "\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n" },
         binaries: {},
         main: "main.tex",
-        engine: "auto",
+        // The engine chosen in 帮助 → 偏好设置 (desktop/chrome/prefs.js);
+        // the shell publishes it before any project can be created.
+        engine: ((globalThis as { fastexPrefs?: { defaultEngine?: string } }).fastexPrefs
+          ?.defaultEngine ?? "auto") as "auto" | "pdflatex" | "xelatex",
         updated: Date.now(),
       });
       await listProjects();
@@ -53,3 +57,4 @@
     },
     toast: (message: string, err = false) => say(message, err),
   };
+// @end-desktop-bridge

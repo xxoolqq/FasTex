@@ -117,13 +117,21 @@ async function main() {
 
   // The native menu bar's page-side bridge. It is inserted rather than
   // replacing main.ts, so upstream changes to the demo survive.
-  if (!text.includes("phitexDesktop")) {
+  {
     const anchor = `    dblclick: (file, pos) => void session?.toPage(file, pos),\n  });`;
     if (!text.includes(anchor)) {
       throw new Error("main.ts: editor block not found for the desktop bridge");
     }
     const bridge = (await fs.readFile(path.join(project, "desktop/patches/main-bridge.txt"), "utf8")).trimEnd();
-    text = text.replace(anchor, `${anchor}\n\n${bridge}`);
+    // A bridge left by an earlier build is replaced, so editing the bridge
+    // file always takes effect. Builds before the markers existed are matched
+    // by their header comment instead.
+    const marked = /\/\/ @desktop-bridge[\s\S]*?\/\/ @end-desktop-bridge/;
+    const legacy =
+      /  \/\/ The native menu bar calls these[^\n]*\n  \(globalThis[\s\S]*?\n  \};\n/;
+    if (marked.test(text)) text = text.replace(marked, bridge);
+    else if (legacy.test(text)) text = text.replace(legacy, `${bridge}\n`);
+    else if (!text.includes("phitexDesktop")) text = text.replace(anchor, `${anchor}\n\n${bridge}`);
     await fs.writeFile(mainTs, text);
   }
 
@@ -251,12 +259,12 @@ async function main() {
 
   // FasTex masthead/name on the page. Kept in the build, not in upstream.
   execFileSync(process.execPath, [
-    path.join(project, "scripts/vendor-mathlive.mjs"),
+    path.join(project, "scripts/build/vendor-mathlive.mjs"),
     "--web",
     WEB,
   ], { stdio: "inherit" });
   execFileSync(process.execPath, [
-    path.join(project, "scripts/brand-web.mjs"),
+    path.join(project, "scripts/build/brand-web.mjs"),
     "--web",
     WEB,
   ], { stdio: "inherit" });

@@ -43,7 +43,7 @@ pub fn folder(store: &DiskStore, dir: &Path) -> io::Result<String> {
         .unwrap_or_else(|| "Imported project".to_owned());
 
     let id = fresh_id(store, "import");
-    store.create_project(&id, &name, &main, files, binaries, "auto")?;
+    store.create_project(&id, &name, &main, files, binaries, &store.default_engine())?;
     Ok(id)
 }
 
@@ -64,7 +64,7 @@ pub fn tex(store: &DiskStore, path: &Path) -> io::Result<String> {
     files.insert(name.clone(), text);
     let binaries = BTreeMap::new();
     let id = fresh_id(store, "tex");
-    store.create_project(&id, &project_name, &name, files, binaries, "auto")?;
+    store.create_project(&id, &project_name, &name, files, binaries, &store.default_engine())?;
     Ok(id)
 }
 

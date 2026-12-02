@@ -270,6 +270,15 @@ fn respond(
     if path == "api/desktop/open-url" {
         return desktop::open_url(request);
     }
+    if path == "api/desktop/prefs" {
+        return match request.method() {
+            &Method::Get => desktop::prefs_get(request, store),
+            _ => desktop::prefs_set(request, store),
+        };
+    }
+    if path == "api/desktop/prefs/relocate" {
+        return desktop::prefs_relocate(request, store);
+    }
     if path == "api/desktop/window" || path.starts_with("api/desktop/window/") {
         return desktop::window_api(request, app, path);
     }

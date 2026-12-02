@@ -44,6 +44,10 @@ struct Preferences {
     projects_dir: Option<String>,
     #[serde(default = "default_true")]
     lsp_enabled: bool,
+    /// The engine a new document starts with: "auto" (let the page decide),
+    /// "pdflatex" or "xelatex".
+    #[serde(default = "default_engine")]
+    default_engine: String,
 }
 
 impl Default for Preferences {
@@ -51,8 +55,24 @@ impl Default for Preferences {
         Self {
             projects_dir: None,
             lsp_enabled: true,
+            default_engine: default_engine(),
         }
     }
+}
+
+fn default_engine() -> String {
+    "auto".to_owned()
+}
+
+/// The engines the page offers, as project `engine` values. LuaLaTeX is listed
+/// on the page but disabled there, so it is not accepted here either.
+pub const ENGINES: [&str; 3] = ["auto", "pdflatex", "xelatex"];
+
+/// `engine` if the page offers it (an empty value means "auto").
+fn normalize_engine(engine: &str) -> Option<String> {
+    let engine = engine.trim();
+    let engine = if engine.is_empty() { "auto" } else { engine };
+    ENGINES.contains(&engine).then(|| engine.to_owned())
 }
 
 fn default_true() -> bool {
@@ -271,6 +291,24 @@ impl DiskStore {
         }
         prefs.lsp_enabled = on;
         write_preferences(&prefs)
+    }
+
+    /// The engine new documents start with ("auto", or a named engine).
+    pub fn default_engine(&self) -> String {
+        read_preferences().default_engine
+    }
+
+    /// Remember the default engine. Only the engines the page offers are
+    /// stored; anything else keeps the current value.
+    pub fn set_default_engine(&self, engine: &str) -> io::Result<String> {
+        let engine = normalize_engine(engine)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown engine"))?;
+        let mut prefs = read_preferences();
+        if prefs.default_engine != engine {
+            prefs.default_engine = engine.clone();
+            write_preferences(&prefs)?;
+        }
+        Ok(engine)
     }
 
     fn write_project(&self, key: &str, value: &Value) -> io::Result<()> {
