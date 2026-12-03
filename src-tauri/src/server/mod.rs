@@ -277,7 +277,7 @@ fn respond(
         };
     }
     if path == "api/desktop/prefs/relocate" {
-        return desktop::prefs_relocate(request, store);
+        return desktop::prefs_relocate(request, app, store);
     }
     if path == "api/desktop/window" || path.starts_with("api/desktop/window/") {
         return desktop::window_api(request, app, path);

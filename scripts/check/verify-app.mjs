@@ -180,6 +180,31 @@ check(
     prefs?.columns === true,
   prefs,
 );
+// The project location row exists and its picker is POST-only: a GET must not
+// open the native folder dialog (which no automated run could close).
+const location = await ev(`(async () => {
+  window.fastexPrefs.open();
+  await new Promise((r) => setTimeout(r, 400));
+  const sheet = document.querySelector(".fx-prefs");
+  const row = sheet?.querySelector(".fx-prefs-row");
+  const button = [...(row?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "更改…");
+  const path = row?.querySelector(".fx-prefs-path")?.textContent ?? "";
+  const get = await fetch("/api/desktop/prefs/relocate");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await new Promise((r) => setTimeout(r, 200));
+  return {
+    hasButton: Boolean(button) && button.disabled === false,
+    path,
+    getStatus: get.status,
+    closed: document.querySelector(".fx-modal-back")?.hidden === true,
+  };
+})()`);
+check(
+  "preferences: the project location can be changed (POST-only picker)",
+  location?.hasButton === true && /[\\/]projects$/.test(location?.path ?? "") && location?.getStatus === 405 && location?.closed === true,
+  location,
+);
+
 check(
   "preferences: the engine choice is saved and published",
   JSON.stringify(prefs?.engines) === JSON.stringify(["auto", "pdflatex", "xelatex"]) &&

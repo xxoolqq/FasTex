@@ -295,24 +295,89 @@ pub fn prefs_set(mut request: tiny_http::Request, store: &Arc<DiskStore>) -> io:
 }
 
 /// `POST /api/desktop/prefs/relocate`: the native folder picker, then the
-/// store moves to the chosen directory. The dialog runs here on the server
-/// thread, like the other save dialogs.
-pub fn prefs_relocate(request: tiny_http::Request, store: &Arc<DiskStore>) -> io::Result<()> {
-    let Some(dir) = rfd::FileDialog::new()
-        .set_title("新建文档的默认保存地址")
-        .set_directory(store.root())
-        .pick_folder()
-    else {
-        return request.respond(json_response(200, &serde_json::json!({"canceled": true})));
+/// store moves to the chosen directory.
+///
+/// Two things make this behave: the picker runs on the main thread, parented
+/// to the window (a dialog opened from the server's thread can come up behind
+/// the frameless window, which reads as "nothing happens"), and the answer is
+/// awaited on its own thread, because the server loop handles one request at
+/// a time and would otherwise stop serving while the dialog is open.
+pub fn prefs_relocate(
+    request: tiny_http::Request,
+    app: &AppHandle,
+    store: &Arc<DiskStore>,
+) -> io::Result<()> {
+    if request.method() != &Method::Post {
+        return request.respond(json_response(
+            405,
+            &serde_json::json!({ "error": "post only" }),
+        ));
+    }
+    let app = app.clone();
+    let store = Arc::clone(store);
+    std::thread::spawn(move || {
+        if let Err(e) = relocate(request, &app, &store) {
+            eprintln!("relocate: {e}");
+        }
+    });
+    Ok(())
+}
+
+fn relocate(
+    request: tiny_http::Request,
+    app: &AppHandle,
+    store: &Arc<DiskStore>,
+) -> io::Result<()> {
+    let start = store.root();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asking = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("新建文档的默认保存地址")
+            .set_directory(&start);
+        if let Some(window) = asking.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        let _ = tx.send(dialog.pick_folder());
+    });
+    if asked.is_err() {
+        return request.respond(json_response(
+            500,
+            &serde_json::json!({ "error": "the window is gone" }),
+        ));
+    }
+    // No answer means the window closed while the dialog was open.
+    let picked = match rx.recv() {
+        Ok(Some(dir)) => dir,
+        Ok(None) => {
+            return request.respond(json_response(200, &serde_json::json!({ "canceled": true })))
+        }
+        Err(_) => {
+            return request.respond(json_response(
+                500,
+                &serde_json::json!({ "error": "the dialog was dismissed" }),
+            ))
+        }
     };
-    match store.relocate(dir) {
+
+    // Any folder can be chosen: an empty one is used as it is, a folder that
+    // already has contents gets a `projects` subfolder (see projects_root_for).
+    let root = crate::store::projects_root_for(&picked);
+    match store.relocate(root) {
         Ok(root) => request.respond(json_response(
             200,
             &serde_json::json!({ "ok": true, "root": root.display().to_string() }),
         )),
-        Err(e) => request.respond(json_response(
-            500,
-            &serde_json::json!({ "error": e.to_string() }),
-        )),
+        Err(e) => {
+            let code = match e.kind() {
+                io::ErrorKind::AlreadyExists => "notEmpty",
+                io::ErrorKind::InvalidInput => "overlap",
+                _ => "io",
+            };
+            request.respond(json_response(
+                400,
+                &serde_json::json!({ "error": e.to_string(), "code": code }),
+            ))
+        }
     }
 }

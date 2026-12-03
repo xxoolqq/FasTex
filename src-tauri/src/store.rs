@@ -68,6 +68,28 @@ fn default_engine() -> String {
 /// on the page but disabled there, so it is not accepted here either.
 pub const ENGINES: [&str; 3] = ["auto", "pdflatex", "xelatex"];
 
+/// The projects root for a folder the user picked: the folder itself when it
+/// is missing, empty, or already named `projects`; otherwise its `projects`
+/// subfolder. A picker that only accepts empty folders is unusable in
+/// practice (every folder on a normal disk has something in it), so the
+/// contents are kept and the projects go one level down.
+pub fn projects_root_for(picked: &Path) -> PathBuf {
+    let named_projects = picked
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("projects"));
+    if named_projects {
+        return picked.to_path_buf();
+    }
+    let empty = fs::read_dir(picked)
+        .map(|mut entries| entries.next().is_none())
+        .unwrap_or(true);
+    if empty {
+        picked.to_path_buf()
+    } else {
+        picked.join("projects")
+    }
+}
+
 /// `engine` if the page offers it (an empty value means "auto").
 fn normalize_engine(engine: &str) -> Option<String> {
     let engine = engine.trim();
@@ -131,8 +153,7 @@ impl DiskStore {
 
     /// Move every project to `new_root` and remember it as the default.
     /// The target must be empty if it exists.
-    pub fn relocate(&self, new_root: PathBuf) -> io::Result<PathBuf> {
-        let old = self.root();
+    pub fn relocate(&self, new_root: PathBuf) -> io::Result<PathBuf> {        let old = self.root();
         if old == new_root {
             save_preference(&new_root)?;
             return Ok(new_root);
@@ -700,8 +721,13 @@ fn safe_rel(s: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    /// `APPDATA` is one variable for the whole process, so the tests that
+    /// point preferences at a temporary tree must not run at the same time.
+    static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn relocate_moves_projects_and_remembers_root() {
+        let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join(format!("fastex-store-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let old = tmp.join("old-projects");
@@ -723,6 +749,67 @@ mod tests {
         assert!(!old.exists());
         assert_eq!(load_preference().unwrap(), new);
         assert!(config.join("org.fastex.desktop/preferences.json").exists());
+
+        fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// Any folder can be picked: only a folder that already has contents gets
+    /// the `projects` level, so the folder's own files are left where they are.
+    #[test]
+    fn picked_folder_becomes_a_projects_root() {
+        let tmp = std::env::temp_dir().join(format!("fastex-pick-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let empty = tmp.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(projects_root_for(&empty), empty);
+
+        let missing = tmp.join("missing");
+        assert_eq!(projects_root_for(&missing), missing);
+
+        let full = tmp.join("Desktop");
+        fs::create_dir_all(&full).unwrap();
+        fs::write(full.join("notes.txt"), "x").unwrap();
+        assert_eq!(projects_root_for(&full), full.join("projects"));
+
+        // A folder already named `projects` is the root itself, even with
+        // contents, so re-picking the current location is a no-op move.
+        let named = tmp.join("projects");
+        fs::create_dir_all(named.join("sample-Article")).unwrap();
+        assert_eq!(projects_root_for(&named), named);
+
+        fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// Moving into a chosen folder keeps that folder's other files.
+    #[test]
+    fn relocate_into_a_non_empty_folder_keeps_its_files() {
+        let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("fastex-pick-move-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let old = tmp.join("Documents/FasTex/projects");
+        let config = tmp.join("appdata");
+        fs::create_dir_all(old.join("p1")).unwrap();
+        fs::write(old.join("p1/main.tex"), "body").unwrap();
+
+        let picked = tmp.join("work");
+        fs::create_dir_all(&picked).unwrap();
+        fs::write(picked.join("todo.md"), "keep me").unwrap();
+
+        std::env::set_var("APPDATA", &config);
+        let store = DiskStore::at_root(old.clone()).unwrap();
+        let root = store.relocate(projects_root_for(&picked)).unwrap();
+
+        assert_eq!(root, picked.join("projects"));
+        assert_eq!(
+            fs::read_to_string(root.join("p1/main.tex")).unwrap(),
+            "body"
+        );
+        assert_eq!(
+            fs::read_to_string(picked.join("todo.md")).unwrap(),
+            "keep me"
+        );
 
         fs::remove_dir_all(&tmp).ok();
     }

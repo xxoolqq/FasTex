@@ -62,17 +62,36 @@ function build() {
   });
 
   const rootText = el("code", { class: "fx-prefs-path", text: "" });
+  const relocateHint = el("p", { class: "fx-prefs-hint", text: "" });
   const relocate = el("button", { type: "button", class: "fx-btn", text: "更改…" });
   relocate.addEventListener("click", async () => {
     relocate.disabled = true;
+    // The system dialog is modal to the window; say so, so a slow first paint
+    // of it does not read as "the button does nothing".
+    relocateHint.textContent = "已打开系统的文件夹选择框…";
     try {
-      const result = await api("/api/desktop/prefs/relocate", { method: "POST" });
-      if (result.canceled) return;
+      const response = await fetch("/api/desktop/prefs/relocate", { method: "POST" });
+      const result = await response.json().catch(() => ({}));
+      if (result.canceled) {
+        relocateHint.textContent = "";
+        return;
+      }
+      if (!response.ok || result.error) {
+        // The server sends a code for the two refusals the user can cause.
+        relocateHint.textContent =
+          result.code === "notEmpty"
+            ? "那个文件夹里已有 projects 子目录且不为空，请换一个位置。"
+            : result.code === "overlap"
+              ? "新位置不能包含原位置，也不能在原位置里面。"
+              : `无法更改项目位置：${result.error || `HTTP ${response.status}`}`;
+        return;
+      }
       state.loaded.root = result.root;
       rootText.textContent = result.root;
-      say("项目位置已更改");
+      relocateHint.textContent = "";
+      say(`项目已移动到 ${result.root}`);
     } catch (error) {
-      say(`无法更改项目位置：${error.message}`, true);
+      relocateHint.textContent = `无法更改项目位置：${error.message}`;
     } finally {
       relocate.disabled = false;
     }
@@ -100,6 +119,11 @@ function build() {
       rootText,
       relocate,
     ),
+    relocateHint,
+    el("p", {
+      class: "fx-prefs-hint",
+      text: "已有内容的文件夹会用其中的 projects 子目录；现有项目会一起移动过去。",
+    }),
   );
 
   const nav = el(

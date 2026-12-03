@@ -118,7 +118,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9334"
 node scripts/check/verify-app.mjs 9334
 ```
 
-检查项（默认只读，共 30 项）：
+检查项（默认只读，共 31 项）：
 
 - 标题栏与编辑器已挂载；七个菜单及每项与 `desktop/chrome/menus.json` 完全一致
 - `/api/` 只服务页面自身：页面自己的请求得 200，带别的站点 `Origin` 的请求得 403
@@ -131,6 +131,7 @@ node scripts/check/verify-app.mjs 9334
 - 每个页签由各自的模块注册（标题栏不列举页面）
 - 偏好设置：帮助 → 偏好设置… 打开左右两栏的模态框，左栏“通用”，右栏引擎可选并写回配置，
   Esc 关闭；测试后恢复原值
+- 偏好设置里的项目保存位置：行内“更改…”可用，且该接口只接受 POST（GET 得 405，避免自动测试弹出原生目录框）
 - 参考资源页签：`panels/refs/useful.html` 载入 28 张卡片（含 MolDraw）
 - 无未捕获异常
 
@@ -281,7 +282,7 @@ CI 的 `web` job 在构建引擎前会自动应用该 patch。0.2.1 的 `web` �
 ```
 
 - 可用 `FASTEX_PROJECTS_DIR`（兼容旧的 `PHITEX_PROJECTS_DIR`）改根目录（默认 `%USERPROFILE%\Documents\FasTex`）；
-- 也可在 **帮助 → 偏好设置…** 中更改项目根目录（目录需为空）；更改后现有项目会移动过去，偏好保存在 `%APPDATA%\org.fastex.desktop\preferences.json`；
+- 也可在 **帮助 → 偏好设置…** 中更改项目保存位置：任何一个文件夹都可以选，空目录直接作为项目根，已有内容的文件夹会使用其中的 `projects` 子目录（不动它自己的文件）；更改后现有项目会一起移动过去，偏好保存在 `%APPDATA%\org.fastex.desktop\preferences.json`；
 - 同一面板的“通用”里可设置新建文档的默认引擎（Auto / pdfLaTeX / XeLaTeX），只影响之后新建或导入的文档，当前文档的引擎仍在编辑器工具栏切换；
 - `project.json` 只是元数据；`.tex`/图片以磁盘文件为准，外部编辑后重启应用会读回；
 - 删除项目会删除整个项目目录；
