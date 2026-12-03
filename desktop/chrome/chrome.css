@@ -421,6 +421,42 @@
 .fx-ctx button:disabled { color: #a3a9b1; cursor: default; }
 .fx-ctx-sep { height: 1px; margin: 4px 0; background: #e4e7eb; }
 
+/* ------------------------------------------- source / PDF divider */
+/* The handle desktop/chrome/split.js puts between the editor and the pages.
+   One thin line in the page's own palette, orange (its "current" accent) on
+   hover; while dragged only the tint shows, no line under the pointer; the
+   editor drops its border so there is one line, not two. */
+.phx-body.fx-split-on > .phx-ed { border-right: 0; }
+.fx-split {
+  flex: none;
+  position: relative;
+  width: 7px;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+.fx-split::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: var(--line, #e3e6ec);
+}
+.fx-split:not(.dragging):hover::before,
+.fx-split:not(.dragging):focus-visible::before {
+  left: 2px;
+  width: 3px;
+  background: var(--current, #f58f2d);
+}
+.fx-split:focus-visible { outline: none; }
+.fx-split.dragging { background: rgb(245 143 45 / 12%); }
+.fx-splitting,
+.fx-splitting * { cursor: col-resize !important; user-select: none !important; -webkit-user-select: none !important; }
+/* The page stacks the editor over the pages below its own breakpoint: no handle. */
+@media (max-width: 760px) { .fx-split { display: none; } }
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .fx-modal-back { color: #e6e8eb; }
   :root:not([data-theme="light"]) .fx-prefs { background: #1b1f24; }

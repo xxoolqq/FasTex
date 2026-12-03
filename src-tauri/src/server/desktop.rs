@@ -249,10 +249,15 @@ fn engines() -> serde_json::Value {
     )
 }
 
-/// `GET /api/desktop/prefs`: what the preferences sheet shows.
+/// `GET /api/desktop/prefs`: what the preferences sheet shows. `nextRoot`
+/// appears when the saved preference points somewhere else than the root
+/// this launch opened (the new location takes effect on the next launch).
 pub fn prefs_get(request: tiny_http::Request, store: &Arc<DiskStore>) -> io::Result<()> {
+    let root = store.root();
+    let next = store.saved_root().filter(|saved| *saved != root);
     let value = serde_json::json!({
-        "root": store.root().display().to_string(),
+        "root": root.display().to_string(),
+        "nextRoot": next.map(|path| path.display().to_string()),
         "defaultEngine": store.default_engine(),
         "engines": engines(),
         "lspEnabled": store.lsp_enabled().unwrap_or(true),
@@ -301,9 +306,11 @@ pub fn prefs_set(mut request: tiny_http::Request, store: &Arc<DiskStore>) -> io:
 }
 
 /// `POST /api/desktop/prefs/relocate`: the native folder picker, then the
-/// store moves to the chosen directory.
+/// chosen folder is remembered for the next launch. The projects already on
+/// disk are not moved (see `DiskStore::set_projects_dir`), so no file the app
+/// or its language service may hold open has to be renamed or deleted.
 ///
-/// Two things make this behave: the picker runs on the main thread, parented
+/// Two things make the picker behave: it runs on the main thread, parented
 /// to the window (a dialog opened from the server's thread can come up behind
 /// the frameless window, which reads as "nothing happens"), and the answer is
 /// awaited on its own thread, because the server loop handles one request at
@@ -466,21 +473,14 @@ fn relocate(
     // Any folder can be chosen: an empty one is used as it is, a folder that
     // already has contents gets a `projects` subfolder (see projects_root_for).
     let root = crate::store::projects_root_for(&picked);
-    match store.relocate(root) {
+    match store.set_projects_dir(root) {
         Ok(root) => request.respond(json_response(
             200,
             &serde_json::json!({ "ok": true, "root": root.display().to_string() }),
         )),
-        Err(e) => {
-            let code = match e.kind() {
-                io::ErrorKind::AlreadyExists => "notEmpty",
-                io::ErrorKind::InvalidInput => "overlap",
-                _ => "io",
-            };
-            request.respond(json_response(
-                400,
-                &serde_json::json!({ "error": e.to_string(), "code": code }),
-            ))
-        }
+        Err(e) => request.respond(json_response(
+            400,
+            &serde_json::json!({ "error": e.to_string() }),
+        )),
     }
 }

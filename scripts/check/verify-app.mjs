@@ -574,6 +574,54 @@ check(
   refs,
 );
 
+// The source/PDF divider (desktop/chrome/split.js): it sits between the two
+// columns, its arrow keys resize them, and a double-click restores 45%.
+const split = await ev(`(async () => {
+  const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  let body = document.querySelector(".phx-body");
+  let handle = body?.querySelector(":scope > .fx-split");
+  for (let i = 0; i < 40 && !handle; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    body = document.querySelector(".phx-body");
+    handle = body?.querySelector(":scope > .fx-split");
+  }
+  const ed = body?.querySelector(":scope > .phx-ed");
+  const pages = body?.querySelector(":scope > .phx-pages");
+  if (!body || !ed || !pages || !handle) return { found: false };
+  const saved = localStorage.getItem("fastex.split");
+  const width = (el) => el.getBoundingClientRect().width;
+  const before = { ed: width(ed), pages: width(pages) };
+  handle.focus();
+  handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  await frame();
+  const wider = width(ed) > before.ed + 1 && width(pages) < before.pages - 1;
+  handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await frame();
+  const tree = body.querySelector(":scope > .phx-tree");
+  const treeWidth = tree && getComputedStyle(tree).display !== "none" ? width(tree) : 0;
+  const room = body.clientWidth - treeWidth - width(handle);
+  const back = Math.abs(width(ed) - room * 0.45) <= 2;
+  if (saved === null) localStorage.removeItem("fastex.split");
+  else localStorage.setItem("fastex.split", saved);
+  return {
+    found: true,
+    between: ed.nextElementSibling === handle && handle.nextElementSibling === pages,
+    role: handle.getAttribute("role"),
+    wider,
+    back,
+    before: Math.round(before.ed),
+  };
+})()`);
+check(
+  "editor/PDF divider: sits between them, arrows resize, double-click restores 45%",
+  split?.found === true &&
+    split?.between === true &&
+    split?.role === "separator" &&
+    split?.wider === true &&
+    split?.back === true,
+  split,
+);
+
 // Optional: a keystroke reaches the PDF. Edits the open document.
 if (typeset) {
   const token = "ZZPHITEXVERIFYZZ";

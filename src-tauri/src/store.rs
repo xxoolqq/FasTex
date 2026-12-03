@@ -34,7 +34,9 @@ const VERSIONS: &str = "versions";
 
 #[derive(Clone)]
 pub struct DiskStore {
-    /// The projects root. A preference can move it while the app runs.
+    /// The projects root this process opened with. A changed preference is
+    /// written to disk and applies on the next launch; it does not move the
+    /// running session's root.
     root: Arc<RwLock<PathBuf>>,
 }
 
@@ -151,47 +153,22 @@ impl DiskStore {
             .clone()
     }
 
-    /// Move every project to `new_root` and remember it as the default.
-    /// The target must be empty if it exists.
-    pub fn relocate(&self, new_root: PathBuf) -> io::Result<PathBuf> {        let old = self.root();
-        if old == new_root {
-            save_preference(&new_root)?;
-            return Ok(new_root);
-        }
-        if new_root.starts_with(&old) || old.starts_with(&new_root) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "the new folder must not contain, or be inside, the old one",
-            ));
-        }
-        if new_root.exists() {
-            let mut entries = fs::read_dir(&new_root)?;
-            if entries.next().is_some() {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    "choose an empty folder for the projects",
-                ));
-            }
-        } else {
-            fs::create_dir_all(&new_root)?;
-        }
-
-        if old.exists() {
-            match fs::rename(&old, &new_root) {
-                Ok(()) => {}
-                Err(_) => {
-                    copy_dir(&old, &new_root)?;
-                    fs::remove_dir_all(&old)?;
-                }
-            }
-        }
-
-        *self
-            .root
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = new_root.clone();
+    /// Remember `new_root` as the projects root for the next launch.
+    ///
+    /// Nothing on disk is moved: the projects already saved stay where they
+    /// are, and this session keeps writing to the root it opened with. A move
+    /// had to rename or copy-and-delete the whole tree while the app, its
+    /// language service, or another program may still hold the files open,
+    /// which Windows refuses with a sharing violation (os error 32).
+    pub fn set_projects_dir(&self, new_root: PathBuf) -> io::Result<PathBuf> {
+        fs::create_dir_all(&new_root)?;
         save_preference(&new_root)?;
         Ok(new_root)
+    }
+
+    /// The root the preference points at; the next launch opens it.
+    pub fn saved_root(&self) -> Option<PathBuf> {
+        load_preference()
     }
 
     /// Create a project from files the File menu's Open read from a folder.
@@ -730,21 +707,6 @@ fn save_preference(root: &Path) -> io::Result<()> {
     write_preferences(&prefs)
 }
 
-fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
-    fs::create_dir_all(to)?;
-    for ent in fs::read_dir(from)? {
-        let ent = ent?;
-        let ft = ent.file_type()?;
-        let dest = to.join(ent.file_name());
-        if ft.is_dir() {
-            copy_dir(&ent.path(), &dest)?;
-        } else if ft.is_file() {
-            fs::copy(ent.path(), dest)?;
-        }
-    }
-    Ok(())
-}
-
 /// Drops the directories left empty, except the ones the project still lists
 /// as folders and the versions folder.
 fn prune_empty_dirs(root: &Path, dir: &Path, keep: &BTreeSet<String>) {
@@ -853,7 +815,7 @@ mod tests {
     static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
-    fn relocate_moves_projects_and_remembers_root() {
+    fn changing_the_root_keeps_existing_projects() {
         let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join(format!("fastex-store-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
@@ -866,14 +828,17 @@ mod tests {
         // Preferences live under %APPDATA%; point that at the test tree.
         std::env::set_var("APPDATA", &config);
         let store = DiskStore::at_root(old.clone()).unwrap();
-        let root = store.relocate(new.clone()).unwrap();
+        let root = store.set_projects_dir(new.clone()).unwrap();
 
         assert_eq!(root, new);
+        // The new root is prepared for the next launch…
+        assert!(new.is_dir());
+        // …while this session and its projects stay where they are.
+        assert_eq!(store.root(), old);
         assert_eq!(
-            fs::read_to_string(new.join("sample-Article/main.tex")).unwrap(),
+            fs::read_to_string(old.join("sample-Article/main.tex")).unwrap(),
             "hello"
         );
-        assert!(!old.exists());
         assert_eq!(load_preference().unwrap(), new);
         assert!(config.join("org.fastex.desktop/preferences.json").exists());
 
@@ -909,9 +874,10 @@ mod tests {
         fs::remove_dir_all(&tmp).ok();
     }
 
-    /// Moving into a chosen folder keeps that folder's other files.
+    /// Switching into a chosen folder keeps that folder's other files, and the
+    /// old projects stay where they are.
     #[test]
-    fn relocate_into_a_non_empty_folder_keeps_its_files() {
+    fn changing_into_a_non_empty_folder_keeps_its_files() {
         let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join(format!("fastex-pick-move-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
@@ -926,11 +892,12 @@ mod tests {
 
         std::env::set_var("APPDATA", &config);
         let store = DiskStore::at_root(old.clone()).unwrap();
-        let root = store.relocate(projects_root_for(&picked)).unwrap();
+        let root = store.set_projects_dir(projects_root_for(&picked)).unwrap();
 
         assert_eq!(root, picked.join("projects"));
+        assert!(root.is_dir());
         assert_eq!(
-            fs::read_to_string(root.join("p1/main.tex")).unwrap(),
+            fs::read_to_string(old.join("p1/main.tex")).unwrap(),
             "body"
         );
         assert_eq!(

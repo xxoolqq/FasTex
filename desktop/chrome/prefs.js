@@ -34,6 +34,8 @@ async function api(path, options) {
   return body;
 }
 
+const PENDING = "重启 FasTex 后生效；现有项目保留在原位置。";
+
 const loadPrefs = () =>
   api("/api/desktop/prefs").catch(() => ({ root: "", defaultEngine: "auto", engines: [] }));
 
@@ -77,19 +79,15 @@ function build() {
         return;
       }
       if (!response.ok || result.error) {
-        // The server sends a code for the two refusals the user can cause.
-        relocateHint.textContent =
-          result.code === "notEmpty"
-            ? "那个文件夹里已有 projects 子目录且不为空，请换一个位置。"
-            : result.code === "overlap"
-              ? "新位置不能包含原位置，也不能在原位置里面。"
-              : `无法更改项目位置：${result.error || `HTTP ${response.status}`}`;
+        relocateHint.textContent = `无法更改项目位置：${result.error || `HTTP ${response.status}`}`;
         return;
       }
-      state.loaded.root = result.root;
+      // The server only records the preference: the projects already on disk
+      // stay where they are, and this launch keeps the root it opened with.
+      state.loaded.nextRoot = result.root;
       rootText.textContent = result.root;
-      relocateHint.textContent = "";
-      say(`项目已移动到 ${result.root}`);
+      relocateHint.textContent = PENDING;
+      say(`保存位置已改为 ${result.root}，重启后生效`);
     } catch (error) {
       relocateHint.textContent = `无法更改项目位置：${error.message}`;
     } finally {
@@ -122,7 +120,7 @@ function build() {
     relocateHint,
     el("p", {
       class: "fx-prefs-hint",
-      text: "已有内容的文件夹会用其中的 projects 子目录；现有项目会一起移动过去。",
+      text: "已有内容的文件夹会用其中的 projects 子目录；更改只写入偏好，不移动现有项目，下次启动生效。",
     }),
   );
 
@@ -176,6 +174,7 @@ function build() {
   state.sheet = sheet;
   state.engine = engine;
   state.root = rootText;
+  state.pending = relocateHint;
   state.closeButton = close;
 
   close.addEventListener("click", closeSheet);
@@ -209,7 +208,10 @@ function fill(data) {
     ),
   );
   state.engine.value = data.defaultEngine;
-  state.root.textContent = data.root;
+  // A saved location that this launch has not opened yet is shown instead of
+  // the running root, with the note that it applies after a restart.
+  state.root.textContent = data.nextRoot || data.root;
+  state.pending.textContent = data.nextRoot ? PENDING : "";
 }
 
 function closeSheet() {

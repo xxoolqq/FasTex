@@ -159,6 +159,7 @@ html = block("shell", shell.trim(), "</body>");
 // registers itself with it.
 const scripts = `<script type="module" src="chrome/tabs.js"></script>
 <script type="module" src="chrome/prefs.js"></script>
+<script type="module" src="chrome/split.js"></script>
 <script type="module" src="panels/tables/latex-tables.js"></script>
 <script type="module" src="panels/mathlive/mathlive.js"></script>
 <script type="module" src="panels/refs/refs.js"></script>`;

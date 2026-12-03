@@ -30,7 +30,7 @@ src-tauri/              Tauri 2 Rust 外壳
   tauri.conf.json       窗口、图标、NSIS、WebView2 bootstrapper
 desktop/               桌面壳：窗口、页面、共享代码、上游补丁
   chrome/                标题栏与设置面板：chrome.html、chrome.css、tabs.js（菜单与页签）、
-                         menus.json（菜单定义）、prefs.js（偏好设置）
+                         menus.json（菜单定义）、prefs.js（偏好设置）、split.js（源码/PDF 可拖动分界）
   panels/                每个页面一个目录，自建容器并注册到页签栏
     tables/                  LaTeX 表格设计器（生成器、解析、选项、说明板块、样式、图标）
     mathlive/                MathLive 公式编辑页
@@ -118,7 +118,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9334"
 node scripts/check/verify-app.mjs 9334
 ```
 
-检查项（默认只读，共 31 项）：
+检查项（默认只读，共 32 项）：
 
 - 标题栏与编辑器已挂载；七个菜单及每项与 `desktop/chrome/menus.json` 完全一致
 - `/api/` 只服务页面自身：页面自己的请求得 200，带别的站点 `Origin` 的请求得 403
@@ -132,6 +132,7 @@ node scripts/check/verify-app.mjs 9334
 - 偏好设置：帮助 → 偏好设置… 打开左右两栏的模态框，左栏“通用”，右栏引擎可选并写回配置，
   Esc 关闭；测试后恢复原值
 - 偏好设置里的项目保存位置：行内“更改…”可用，且该接口只接受 POST（GET 得 405，避免自动测试弹出原生目录框）
+- 源码与 PDF 之间的分界：位于两者之间，方向键可改变两边宽度，双击恢复 45%
 - 参考资源页签：`panels/refs/useful.html` 载入 28 张卡片（含 MolDraw）
 - 无未捕获异常
 
@@ -163,6 +164,14 @@ node scripts/check/verify-app.mjs 9334
 - 菜单是 Rust 侧的 `tauri::menu` 原生菜单；
 - 页面侧通过 `window.phitexDesktop` 暴露 `newProject` / `save` / `openProject` / `insert` / `clearCache`；
 - `scripts/build/build-ui.mjs` 会把 `desktop/patches/main-bridge.txt` 和 `desktop/patches/editor-insert.txt` 插入上游源码，所以 `npm run sync` 后重新构建不会丢菜单桥。
+
+## 源码与 PDF 的分界
+
+编辑器与右侧 PDF 之间有一条可拖动的分界（`desktop/chrome/split.js`），不改上游源码：
+
+- 左右拖拽改变两边宽度，双击恢复默认 45 / 55；分界获得焦点后也可用 ←/→（Shift 加大步长）调整；
+- 比例存在页面的 localStorage（`fastex.split`），下次打开窗口沿用；两边都保底一个可读宽度（源码 220px、PDF 260px）；
+- 窗口窄于 760px 时页面本身改为上下排列，分界自动隐藏，宽度回到页面的默认规则。
 
 ## 标签页与 MathLive 公式编辑器
 
@@ -282,7 +291,7 @@ CI 的 `web` job 在构建引擎前会自动应用该 patch。0.2.1 的 `web` �
 ```
 
 - 可用 `FASTEX_PROJECTS_DIR`（兼容旧的 `PHITEX_PROJECTS_DIR`）改根目录（默认 `%USERPROFILE%\Documents\FasTex`）；
-- 也可在 **帮助 → 偏好设置…** 中更改项目保存位置：任何一个文件夹都可以选，空目录直接作为项目根，已有内容的文件夹会使用其中的 `projects` 子目录（不动它自己的文件）；更改后现有项目会一起移动过去，偏好保存在 `%APPDATA%\org.fastex.desktop\preferences.json`；
+- 也可在 **帮助 → 偏好设置…** 中更改项目保存位置：任何一个文件夹都可以选，空目录直接作为项目根，已有内容的文件夹会使用其中的 `projects` 子目录（不动它自己的文件）；更改只写入偏好、不移动磁盘上的现有项目，重启应用后生效（旧位置的项目可用文件菜单的“打开项目…”重新打开，会复制到新位置）；偏好保存在 `%APPDATA%\org.fastex.desktop\preferences.json`；
 - 同一面板的“通用”里可设置新建文档的默认引擎（Auto / pdfLaTeX / XeLaTeX），只影响之后新建或导入的文档，当前文档的引擎仍在编辑器工具栏切换；
 - `project.json` 只是元数据；`.tex`/图片以磁盘文件为准，外部编辑后重启应用会读回；
 - 删除项目会删除整个项目目录；
