@@ -19,12 +19,24 @@ mod store;
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::lsp::Lsp;
 use crate::store::DiskStore;
+
+/// Set once the window has asked the page to save; the close that follows
+/// (from the page, or a second click if the page never answers) passes.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// In the page: write what the save pause still holds, then ask this window to
+/// close for real. A page that never answers leaves the window open, where a
+/// second close request goes through.
+const FLUSH_THEN_CLOSE: &str =
+    "const done=()=>fetch('/api/desktop/window/force-close',{method:'POST'}).catch(()=>{});\
+     try{Promise.resolve(window.__fastexFlush&&window.__fastexFlush()).finally(done)}catch{done()}";
 
 fn main() {
     let store = open_store().expect("FasTex projects directory");
@@ -116,6 +128,23 @@ fn main() {
                     true
                 })
                 .build()?;
+
+            // The page saves on a short pause (800 ms), so a close straight
+            // after an edit would drop it. The first close request is held:
+            // the page writes what it still holds, then closes for real.
+            {
+                let win = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        // (already asked once: this is the close that follows)
+                        if CLOSING.swap(true, Ordering::SeqCst) {
+                            return;
+                        }
+                        api.prevent_close();
+                        let _ = win.eval(FLUSH_THEN_CLOSE);
+                    }
+                });
+            }
 
             window.set_focus()?;
             Ok(())

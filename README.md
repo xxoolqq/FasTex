@@ -97,11 +97,11 @@ npm run build
 
 - `src-tauri/target/release/FasTex.exe`（约 108 MB，`web/` 已嵌入）
 - `src-tauri/target/release/bin/texlab.exe`（约 15 MB，语言服务；位于与 FasTex.exe 同级的 `bin/` 子目录）
-- `src-tauri/target/release/bundle/nsis/FasTex_0.2.1_x64-setup.exe`（约 54 MB，包含 texlab 和声明）
+- `src-tauri/target/release/bundle/nsis/FasTex_0.3.0_x64-setup.exe`（约 54 MB，包含 texlab 和声明）
 - 本次已复制到 `dist/`：
   - `dist/FasTex.exe` + `dist/bin/texlab.exe`（目录中可直接运行）
   - `dist/FasTex-portable.zip`（推荐的分发方式）
-  - `dist/FasTex_0.2.1_x64-setup.exe`
+  - `dist/FasTex_0.3.0_x64-setup.exe`
   - `dist/SHA256SUMS.txt`
 
 > `web/` 被 `.gitignore` 忽略。CI 会从源码构建它，所以仓库本身不需要提交这 100 MB。

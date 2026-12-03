@@ -180,6 +180,39 @@
 }
 .fx-modal-back[hidden] { display: none; }
 
+/* The one-field new-project dialog: a compact card with its actions together
+   and the primary action to the right of Cancel. */
+.phx-card.fx-new-project {
+  width: min(420px, calc(100vw - 48px));
+  min-height: 188px;
+}
+.phx-card.fx-new-project .phx-modal-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 24px 18px;
+}
+.phx-card.fx-new-project .phx-form { padding: 0; }
+.phx-card.fx-new-project .phx-form input {
+  height: 36px;
+  font: inherit;
+}
+.phx-card.fx-new-project .phx-acts { margin-top: auto; }
+.phx-card.fx-new-project .phx-acts button {
+  min-width: 76px;
+  height: 32px;
+}
+.phx-card.fx-new-project .phx-acts .fx-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.phx-card.fx-new-project .phx-acts .fx-primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
 .fx-prefs {
   display: flex;
   flex-direction: column;
@@ -315,6 +348,79 @@
 .fx-prefs-foot .fx-btn:focus-visible,
 .fx-prefs-row .fx-btn:focus-visible { outline: 2px solid #1976d2; outline-offset: 1px; }
 
+/* The files panel's tree: a folder row is the same row as a file, with a
+   VS Code-style disclosure chevron, a heavier name and no text/file distinction. */
+.phx-tree-list li.dir { color: var(--fg2); font-weight: 600; }
+.phx-tree-list li.dir:hover { color: var(--fg); }
+/* Rows carry their depth, so the tree and the inline name field indent by the
+   same formula and the indentation lives here alone. */
+.phx-tree-list li[data-path] { padding-left: calc(12px + var(--fx-tree-depth, 0) * 14px); }
+.phx-tree .chev {
+  position: relative;
+  flex: none;
+  width: 11px;
+  height: 12px;
+  margin-right: 3px;
+  opacity: 0.75;
+}
+.phx-tree .chev::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transform-origin: center;
+}
+.phx-tree li.dir[aria-expanded="true"] .chev::before { transform: rotate(45deg); }
+.phx-tree .dir .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The inline name row is a real tree row, so it can sit directly below the
+   folder it belongs to instead of at the end of the list. */
+.phx-tree-list li[hidden] { display: none; }
+.phx-tree-list li.phx-tree-name-row {
+  height: auto;
+  min-height: 28px;
+  padding: 0 4px 0 calc(12px + var(--fx-tree-depth, 0) * 14px);
+  cursor: default;
+}
+.phx-tree-list li.phx-tree-name-row[hidden] { display: none; }
+.phx-tree-list li.phx-tree-name-row:hover { background: transparent; }
+.phx-tree-list li.phx-tree-name-row .phx-tree-name { flex: 1; padding: 3px 0; }
+.phx-tree-list li.phx-tree-name-row input { box-sizing: border-box; height: 24px; }
+
+/* The files tree's context menu (a right-click), as the explorer's. */
+.fx-ctx {
+  position: fixed;
+  z-index: 90;
+  min-width: 208px;
+  padding: 4px 0;
+  background: #fff;
+  color: #1f2328;
+  border: 1px solid #d6dae0;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+  font: 400 13px/1.4 ui-sans-serif, "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fx-ctx button {
+  all: unset;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fx-ctx button:hover:not(:disabled) { background: #e8f0fe; }
+.fx-ctx button:focus-visible { outline: 2px solid #1976d2; outline-offset: -2px; }
+.fx-ctx button:disabled { color: #a3a9b1; cursor: default; }
+.fx-ctx-sep { height: 1px; margin: 4px 0; background: #e4e7eb; }
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .fx-modal-back { color: #e6e8eb; }
   :root:not([data-theme="light"]) .fx-prefs { background: #1b1f24; }
@@ -337,4 +443,12 @@
   :root:not([data-theme="light"]) .fx-prefs-heading,
   :root:not([data-theme="light"]) .fx-prefs-hint,
   :root:not([data-theme="light"]) .fx-prefs-label { color: #8b939c; }
+  :root:not([data-theme="light"]) .fx-ctx {
+    background: #1e2429;
+    color: #e6e8eb;
+    border-color: #333b44;
+  }
+  :root:not([data-theme="light"]) .fx-ctx button:hover:not(:disabled) { background: #2a3a4d; }
+  :root:not([data-theme="light"]) .fx-ctx button:disabled { color: #6b7480; }
+  :root:not([data-theme="light"]) .fx-ctx-sep { background: #333b44; }
 }

@@ -5,7 +5,7 @@
       "id": "file",
       "label": "文件",
       "items": [
-        { "id": "file.new", "label": "新建" },
+        { "id": "file.new", "label": "新建项目" },
         { "id": "file.open", "label": "打开项目文件夹…" },
         { "id": "file.open_tex", "label": "打开 .tex 文件…" },
         "-",

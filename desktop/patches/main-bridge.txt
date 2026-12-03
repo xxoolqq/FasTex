@@ -1,10 +1,90 @@
 // @desktop-bridge — generated from desktop/patches/main-bridge.txt; edited there.
+  /**
+   * A blank project's id is its name, so the dropdown and the folder on disk
+   * say the same thing. Refuse anything that would collide with an existing
+   * project (including the samples) or that Windows cannot use as a folder.
+   */
+  async function askBlankProjectName(): Promise<string | null> {
+    const taken = new Set<string>();
+    for (const p of await projects().catch((): Project[] => [])) {
+      taken.add(p.id.toLowerCase());
+      taken.add(p.name.toLowerCase());
+    }
+    return await new Promise<string | null>((resolve) => {
+      const form = document.createElement("form");
+      form.className = "phx-form";
+      form.innerHTML =
+        '<input type="text" maxlength="200" spellcheck="false" aria-label="项目名称" placeholder="项目名称">';
+      const hint = document.createElement("p");
+      hint.hidden = true;
+      hint.style.color = "var(--danger)";
+      hint.setAttribute("role", "alert");
+      const acts = document.createElement("div");
+      acts.className = "phx-acts";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = "取消";
+      cancel.dataset.close = "1";
+      const create = document.createElement("button");
+      create.type = "button";
+      create.className = "fx-primary";
+      create.textContent = "创建";
+      create.onclick = () => form.requestSubmit();
+      acts.append(cancel, create);
+      const box = document.createElement("div");
+      box.append(form, hint, acts);
+      const body = showModal("新建项目", box);
+      body.closest<HTMLElement>(".phx-card")?.classList.add("fx-new-project");
+
+      const finish = (value: string | null) => {
+        document.removeEventListener("keydown", onKey);
+        const modal = body.closest<HTMLElement>(".phx-modal");
+        if (modal) modal.hidden = true;
+        resolve(value);
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          finish(null);
+        }
+      };
+      cancel.addEventListener("click", () => finish(null));
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const input = form.querySelector<HTMLInputElement>("input")!;
+        const name = input.value.trim();
+        let error = "";
+        if (!name) error = "请输入项目名称。";
+        else if (name.length > 200) error = "名称最多 200 个字符。";
+        else if (name === "." || name === "..") error = "名称不能是 . 或 ..。";
+        else if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) error = '名称不能包含 \\ / : * ? " < > | 等字符。';
+        else if (/[. ]$/.test(name)) error = "名称不能以空格或句点结尾。";
+        else if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) error = "这个名称在 Windows 上不可用。";
+        else if (name.toLowerCase().startsWith("sample-")) error = "sample- 开头的名称留给内置示例。";
+        else if (taken.has(name.toLowerCase())) error = "已有同名项目，请换一个名称。";
+        if (error) {
+          hint.textContent = error;
+          hint.hidden = false;
+          input.focus();
+          return;
+        }
+        finish(name);
+      };
+      document.addEventListener("keydown", onKey);
+      const input = form.querySelector<HTMLInputElement>("input")!;
+      input.focus();
+      input.select();
+    });
+  }
+
   // The native menu bar calls these (the Tauri shell evaluates one line).
   (globalThis as typeof globalThis & { phitexDesktop?: unknown }).phitexDesktop = {
     newProject: async () => {
+      const name = await askBlankProjectName();
+      if (!name) return;
       await newProject({
-        id: newId(),
-        name: "Untitled",
+        id: name,
+        name,
         files: { "main.tex": "\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n" },
         binaries: {},
         main: "main.tex",

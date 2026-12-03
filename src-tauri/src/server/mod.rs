@@ -279,6 +279,12 @@ fn respond(
     if path == "api/desktop/prefs/relocate" {
         return desktop::prefs_relocate(request, app, store);
     }
+    if path == "api/desktop/abs-path" {
+        return desktop::abs_path(request, store);
+    }
+    if path == "api/desktop/reveal" {
+        return desktop::reveal(request, store);
+    }
     if path == "api/desktop/window" || path.starts_with("api/desktop/window/") {
         return desktop::window_api(request, app, path);
     }

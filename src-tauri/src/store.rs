@@ -339,10 +339,28 @@ impl DiskStore {
         let old = read_meta(&dir).unwrap_or_else(|| json!({}));
         let old_files = names_of(&old, "file_names");
         let old_bins = names_of(&old, "binary_names");
+        let old_folders = names_of(&old, "folders");
+
+        // Folders the page lists: an empty one exists only here, so it is
+        // made on disk before the files that may go in it.
+        let mut folders = BTreeSet::new();
+        if let Some(list) = value.get("folders").and_then(Value::as_array) {
+            for entry in list {
+                let Some(name) = entry.as_str() else { continue };
+                let Some(rel) = safe_rel(name) else { continue };
+                fs::create_dir_all(dir.join(&rel))?;
+                folders.insert(name.to_owned());
+            }
+        }
 
         let mut file_names = BTreeSet::new();
         if let Some(files) = value.get("files").and_then(Value::as_object) {
             for (name, text) in files {
+                // (the metadata file is never a project file: a page that
+                // listed it would otherwise keep writing it over the manifest)
+                if name == META {
+                    continue;
+                }
                 let Some(rel) = safe_rel(name) else { continue };
                 let Some(text) = text.as_str() else { continue };
                 write_file(&dir.join(&rel), text.as_bytes())?;
@@ -353,6 +371,9 @@ impl DiskStore {
         let mut binary_names = BTreeSet::new();
         if let Some(bins) = value.get("binaries").and_then(Value::as_object) {
             for (name, data) in bins {
+                if name == META {
+                    continue;
+                }
                 let Some(rel) = safe_rel(name) else { continue };
                 let Some(text) = data.as_str() else { continue };
                 let bytes = B64.decode(text).map_err(|e| {
@@ -366,6 +387,10 @@ impl DiskStore {
         // Remove files the project no longer has, but never the metadata or
         // the versions directory.
         for old in old_files.union(&old_bins) {
+            // (a manifest that listed itself must not delete itself here)
+            if old == META {
+                continue;
+            }
             if file_names.contains(old) || binary_names.contains(old) {
                 continue;
             }
@@ -374,12 +399,24 @@ impl DiskStore {
             }
         }
 
+        // A folder dropped from the list goes too, when nothing is left in it
+        // (a folder that still holds files simply stays).
+        for gone in old_folders.difference(&folders) {
+            if let Some(rel) = safe_rel(gone) {
+                let _ = fs::remove_dir(dir.join(rel));
+            }
+        }
+        // Removing a folder's files leaves its directory behind; without this
+        // it would come back as an empty folder on the next load.
+        prune_empty_dirs(&dir, &dir, &folders);
+
         let mut meta = value.clone();
         if let Some(obj) = meta.as_object_mut() {
             obj.remove("files");
             obj.remove("binaries");
             obj.insert("file_names".into(), json!(file_names));
             obj.insert("binary_names".into(), json!(binary_names));
+            obj.insert("folders".into(), json!(folders));
             if !obj.contains_key("id") {
                 obj.insert("id".into(), json!(key));
             }
@@ -396,6 +433,11 @@ impl DiskStore {
         let mut files = Map::new();
         let mut bins = Map::new();
         for name in names_of(&value, "file_names") {
+            // (a manifest from before this check listed itself; skip it so it
+            // does not come back as an editable text file)
+            if name == META {
+                continue;
+            }
             let Some(rel) = safe_rel(&name) else { continue };
             match fs::read(dir.join(rel)) {
                 Ok(bytes) => {
@@ -408,6 +450,9 @@ impl DiskStore {
             }
         }
         for name in names_of(&value, "binary_names") {
+            if name == META {
+                continue;
+            }
             let Some(rel) = safe_rel(&name) else { continue };
             match fs::read(dir.join(rel)) {
                 Ok(bytes) => {
@@ -417,11 +462,28 @@ impl DiskStore {
                 Err(e) => return Err(e),
             }
         }
+        // Files placed on disk outside the app (figures in subfolders, a
+        // .bib dropped in by another editor) belong to the project too.
+        // project.json is metadata, never a project file.
+        let mut extra_files = BTreeMap::new();
+        let mut extra_bins = BTreeMap::new();
+        if crate::import::walk(&dir, &dir, &mut extra_files, &mut extra_bins).is_ok() {
+            extra_files.remove(META);
+            extra_bins.remove(META);
+            for (name, text) in extra_files {
+                files.entry(name).or_insert_with(|| json!(text));
+            }
+            for (name, bytes) in extra_bins {
+                bins.entry(name).or_insert_with(|| json!(B64.encode(bytes)));
+            }
+        }
         if let Some(obj) = value.as_object_mut() {
             obj.remove("file_names");
             obj.remove("binary_names");
             obj.insert("files".into(), Value::Object(files));
             obj.insert("binaries".into(), Value::Object(bins));
+            // (every folder on disk, including the ones with no file in them)
+            obj.insert("folders".into(), json!(list_dirs(&dir)));
             obj.entry("id".to_string()).or_insert_with(|| json!(id));
         }
         Ok(Some(value))
@@ -683,7 +745,72 @@ fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn safe_component(s: &str) -> Option<String> {
+/// Drops the directories left empty, except the ones the project still lists
+/// as folders and the versions folder.
+fn prune_empty_dirs(root: &Path, dir: &Path, keep: &BTreeSet<String>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut children = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == ".phitex" || name == ".git" {
+            continue;
+        }
+        children.push(entry.path());
+    }
+    for path in children {
+        prune_empty_dirs(root, &path, keep);
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        let rel = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        if keep.contains(&rel) {
+            continue;
+        }
+        let empty = fs::read_dir(&path).is_ok_and(|mut dir| dir.next().is_none());
+        if empty {
+            let _ = fs::remove_dir(&path);
+        }
+    }
+}
+
+/// Every folder under a project, relative and `/`-separated, versions aside.
+fn list_dirs(root: &Path) -> Vec<String> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == ".phitex" || name == ".git" {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(rel) = path.strip_prefix(root) else { continue };
+            let rel = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            if rel.is_empty() {
+                continue;
+            }
+            out.push(rel);
+            walk(root, &path, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, root, &mut out);
+    out.sort();
+    out
+}
+
+pub(crate) fn safe_component(s: &str) -> Option<String> {
     if s.is_empty()
         || s == "."
         || s == ".."

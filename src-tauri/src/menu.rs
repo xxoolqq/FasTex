@@ -19,7 +19,16 @@ pub fn handle(app: &AppHandle, store: &Arc<DiskStore>, lsp: &Arc<Lsp>, id: &str)
         "file.open_tex" => open_tex(app, store),
         "file.save" => eval(app, "window.phitexDesktop?.save()"),
         "file.save_as" => eval(app, "window.phitexDesktop?.saveAsTex()"),
-        "file.exit" => app.exit(0),
+        // (closing the window, not exiting outright: main.rs holds the close
+        // until the page has saved what its pause still holds)
+        "file.exit" => {
+            match app.get_webview_window("main") {
+                Some(window) => {
+                    let _ = window.close();
+                }
+                None => app.exit(0),
+            }
+        }
 
         "insert.image" => insert_snippet(app, "\\includegraphics[width=0.8\\linewidth]{}", 1),
 

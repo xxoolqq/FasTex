@@ -1,0 +1,135 @@
+    // desktop: folders, their files, and the shell's own commands
+    addFolder(path: string) {
+      const pr = P() as Project & { folders?: string[] };
+      const list = Array.isArray(pr.folders) ? pr.folders : (pr.folders = []);
+      if (!list.includes(path)) list.push(path);
+      showTree();
+      dirty();
+    },
+    renameDir(from: string, to: string) {
+      const pr = P() as Project & { folders?: string[] };
+      const prefix = `${from}/`;
+      const under = (key: string) => key.startsWith(prefix);
+      // (the folder's own entry is `from`, not `from/…`)
+      const at = (key: string) => key === from || under(key);
+      const taken = [...Object.keys(pr.files), ...Object.keys(pr.binaries), ...(pr.folders ?? [])];
+      if (taken.some((key) => !at(key) && (key === to || key.startsWith(`${to}/`)))) {
+        return say(`${to} is already in the project.`);
+      }
+      for (const key of Object.keys(pr.files)) {
+        if (!under(key)) continue;
+        pr.files[to + key.slice(from.length)] = pr.files[key];
+        delete pr.files[key];
+      }
+      for (const key of Object.keys(pr.binaries)) {
+        if (!under(key)) continue;
+        const next = to + key.slice(from.length);
+        pr.binaries[next] = pr.binaries[key];
+        delete pr.binaries[key];
+        void core.binary(next, pr.binaries[next]);
+      }
+      if (under(pr.main)) pr.main = to + pr.main.slice(from.length);
+      if (editor.file && under(editor.file)) {
+        const next = to + editor.file.slice(from.length);
+        if (next in pr.files) editor.show(next, pr.files[next]);
+      }
+      if (Array.isArray(pr.folders)) {
+        pr.folders = pr.folders.map((folder) => (at(folder) ? to + folder.slice(from.length) : folder));
+      }
+      void session?.clean({ ...pr.files });
+      showTree();
+      dirty();
+    },
+    removeDir(path: string) {
+      const pr = P() as Project & { folders?: string[] };
+      const prefix = `${path}/`;
+      const texts = Object.keys(pr.files).filter((key) => key.startsWith(prefix));
+      if (texts.length >= Object.keys(pr.files).length) {
+        return say("A project keeps at least one file.");
+      }
+      for (const key of texts) delete pr.files[key];
+      for (const key of Object.keys(pr.binaries)) {
+        if (key.startsWith(prefix)) delete pr.binaries[key];
+      }
+      if (pr.main.startsWith(prefix)) pr.main = mainOf(pr.files);
+      if (editor.file && editor.file.startsWith(prefix)) openFile(pr.main);
+      if (Array.isArray(pr.folders)) {
+        pr.folders = pr.folders.filter((folder) => folder !== path && !folder.startsWith(prefix));
+      }
+      void session?.clean({ ...pr.files });
+      showTree();
+      dirty();
+    },
+    copyItem(path: string) {
+      say(`已复制 ${path}`);
+    },
+    pasteItem(from: string, into: string) {
+      const pr = P() as Project & { folders?: string[] };
+      const files = pr.files as Record<string, string>;
+      const binaries = pr.binaries as Record<string, Uint8Array>;
+      const folders = Array.isArray(pr.folders) ? pr.folders : (pr.folders = []);
+      // desktop: the tree decides what a paste copies (see tree/clipboard.ts)
+      const decision = planPaste(from, into, {
+        files: Object.keys(files),
+        binaries: Object.keys(binaries),
+        folders,
+      });
+      const plan = decision.plan;
+      if (!plan) {
+        say(decision.error ?? "无法粘贴。", true);
+        return;
+      }
+      for (const [source, target] of plan.files) files[target] = files[source];
+      for (const [source, target] of plan.binaries) {
+        binaries[target] = binaries[source];
+        void core.binary(target, binaries[target]);
+      }
+      for (const folder of plan.folders) if (!folders.includes(folder)) folders.push(folder);
+      void session?.clean({ ...files });
+      showTree();
+      dirty();
+      say(`已粘贴到 ${into || "项目根目录"}`);
+    },
+    reveal(path: string) {
+      void fetch("/api/desktop/reveal", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ project: P().id, path }),
+      })
+        .then(async (r) => {
+          const j = (await r.json().catch(() => ({}))) as { error?: string };
+          if (!r.ok || j.error) say(j.error ?? `无法在资源管理器中显示 (${r.status})`, true);
+        })
+        .catch((e: unknown) => say(`无法在资源管理器中显示: ${e}`, true));
+    },
+    copy(path: string, absolute: boolean) {
+      const target = absolute
+        ? fetch("/api/desktop/abs-path", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ project: P().id, path }),
+          })
+            .then(async (r) => {
+              const j = (await r.json().catch(() => ({}))) as { path?: string };
+              return r.ok ? j.path ?? "" : "";
+            })
+            .catch(() => "")
+        : Promise.resolve(path);
+      void target.then(async (value) => {
+        if (!value) return say("无法得到路径", true);
+        try {
+          await navigator.clipboard.writeText(value);
+        } catch {
+          // (no clipboard permission: the selection trick still works)
+          const area = document.createElement("textarea");
+          area.value = value;
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.append(area);
+          area.select();
+          document.execCommand("copy");
+          area.remove();
+        }
+        say(`已复制 ${value}`);
+      });
+    },

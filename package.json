@@ -1,7 +1,7 @@
 {
   "name": "fastex-desktop",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "FasTex desktop: the PhiTeX web build in a Tauri shell",
   "scripts": {
     "tauri": "tauri",

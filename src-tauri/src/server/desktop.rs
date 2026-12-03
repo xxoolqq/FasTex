@@ -88,6 +88,12 @@ pub fn window_api(request: tiny_http::Request, app: &AppHandle, path: &str) -> i
             let _ = window.close();
             request.respond(json_response(200, &serde_json::json!({"ok": true})))
         }
+        // The page finished saving what its close held back (main.rs): this is
+        // the close that actually closes.
+        "force-close" => {
+            let _ = window.close();
+            request.respond(json_response(200, &serde_json::json!({"ok": true})))
+        }
         "drag" => {
             let _ = window.start_dragging();
             request.respond(json_response(200, &serde_json::json!({"ok": true})))
@@ -323,12 +329,109 @@ pub fn prefs_relocate(
     Ok(())
 }
 
+/// The body both path endpoints take: the project and a path inside it
+/// ("" means the project's own folder).
+#[derive(serde::Deserialize)]
+struct PathBody {
+    project: String,
+    #[serde(default)]
+    path: String,
+}
+
+/// The project's folder joined with `path`, refusing anything that could
+/// leave the project (`..`, a drive, an absolute path).
+fn target(store: &DiskStore, body: &PathBody) -> Result<std::path::PathBuf, String> {
+    let dir = store
+        .project_path(&body.project)
+        .map_err(|e| e.to_string())?;
+    let rel = body.path.replace('\\', "/");
+    if rel.is_empty() {
+        return Ok(dir);
+    }
+    if rel.starts_with('/')
+        || rel.contains(':')
+        || rel.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err("bad path".into());
+    }
+    Ok(dir.join(rel))
+}
+
+fn read_path_body(request: &mut tiny_http::Request) -> Result<PathBody, String> {
+    if request.method() != &Method::Post {
+        return Err("post only".into());
+    }
+    let mut body = String::new();
+    request
+        .as_reader()
+        .read_to_string(&mut body)
+        .map_err(|_| "unreadable body".to_string())?;
+    serde_json::from_str::<PathBody>(&body).map_err(|_| "project missing".to_string())
+}
+
+/// `/api/desktop/abs-path`: the file's path on disk, for "copy path".
+pub fn abs_path(mut request: tiny_http::Request, store: &Arc<DiskStore>) -> io::Result<()> {
+    match read_path_body(&mut request).and_then(|body| target(store, &body)) {
+        Ok(path) => request.respond(json_response(
+            200,
+            &serde_json::json!({ "path": path.display().to_string() }),
+        )),
+        Err(e) => {
+            let status = if e == "post only" { 405 } else { 400 };
+            request.respond(json_response(status, &serde_json::json!({ "error": e })))
+        }
+    }
+}
+
+/// `/api/desktop/reveal`: show the file (or the project) in Explorer, with
+/// the item selected. Only a path inside a project is accepted.
+pub fn reveal(mut request: tiny_http::Request, store: &Arc<DiskStore>) -> io::Result<()> {
+    let full = match read_path_body(&mut request).and_then(|body| target(store, &body)) {
+        Ok(path) => path,
+        Err(e) => {
+            let status = if e == "post only" { 405 } else { 400 };
+            return request.respond(json_response(status, &serde_json::json!({ "error": e })));
+        }
+    };
+    if !full.exists() {
+        return request.respond(json_response(
+            404,
+            &serde_json::json!({ "error": "that file is not on disk yet" }),
+        ));
+    }
+    let shown = if full.is_dir() {
+        open::that(&full)
+    } else {
+        reveal_file(&full)
+    };
+    match shown {
+        Ok(()) => request.respond(json_response(200, &serde_json::json!({ "ok": true }))),
+        Err(e) => request.respond(json_response(
+            500,
+            &serde_json::json!({ "error": e.to_string() }),
+        )),
+    }
+}
+
+#[cfg(windows)]
+fn reveal_file(path: &std::path::Path) -> io::Result<()> {
+    // (Explorer wants `/select,<path>` as one argument; it exits at once)
+    std::process::Command::new("explorer")
+        .arg(format!("/select,{}", path.display()))
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn reveal_file(path: &std::path::Path) -> io::Result<()> {
+    open::that(path.parent().unwrap_or(path))
+}
+
 fn relocate(
     request: tiny_http::Request,
     app: &AppHandle,
     store: &Arc<DiskStore>,
-) -> io::Result<()> {
-    let start = store.root();
+) -> io::Result<()> {    let start = store.root();
     let (tx, rx) = std::sync::mpsc::channel();
     let asking = app.clone();
     let asked = app.run_on_main_thread(move || {

@@ -103,6 +103,30 @@ async function main() {
   const platform = path.join(project, "desktop/patches/web-platform.ts");
   await fs.copyFile(platform, path.join(FRONTENDS, "apps/web/src/platform.ts"));
 
+  // The files panel, drawn as a tree: the flat key-per-path model is unchanged,
+  // only the folder grouping (and folder rename/remove) is added. It is a
+  // small module set now — tree.ts beside ./tree/ — so every file of it is
+  // copied, and a module dropped from the list is removed from the checkout.
+  {
+    const from = path.join(project, "desktop/patches");
+    const into = path.join(FRONTENDS, "apps/web/src");
+    const modules = [
+      "tree.ts",
+      "tree/path.ts",
+      "tree/layout.ts",
+      "tree/menu.ts",
+      "tree/name-field.ts",
+      "tree/clipboard.ts",
+    ];
+    await fs.mkdir(path.join(into, "tree"), { recursive: true });
+    for (const file of modules) await fs.copyFile(path.join(from, file), path.join(into, file));
+    for (const file of await fs.readdir(path.join(into, "tree"))) {
+      if (file.endsWith(".ts") && !modules.includes(`tree/${file}`)) {
+        await fs.rm(path.join(into, "tree", file), { force: true });
+      }
+    }
+  }
+
   const mainTs = path.join(FRONTENDS, "apps/web/src/main.ts");
   let text = await fs.readFile(mainTs, "utf8");
   if (!text.includes('import "./platform.ts";')) {
@@ -113,6 +137,33 @@ async function main() {
     );
     if (text === before) throw new Error("main.ts: platform import not found");
     await fs.writeFile(mainTs, text);
+  }
+
+  // The paste itself stays in main.ts (it owns the project and the engine), but
+  // the decision — what a paste copies, with " (2)" on a taken name — is the
+  // tree's own module, so the two cannot drift apart.
+  if (!text.includes("planPaste")) {
+    const before = `import { Tree, validPath } from "./tree.ts";`;
+    if (!text.includes(before)) throw new Error("main.ts: tree import not found for planPaste");
+    text = text.replace(before, `import { Tree, validPath, planPaste } from "./tree.ts";`);
+  }
+
+  // Closing the window must not drop the edits the 800 ms save pause still
+  // holds. The shell holds the first close request and asks for this, then
+  // closes once it settles (main.rs: CloseRequested).
+  if (!text.includes("desktop: flush before the window closes")) {
+    const anchor = "  const versionTimer = setInterval(() => {";
+    if (!text.includes(anchor)) {
+      throw new Error("main.ts: dirty() tail not found for the close flush");
+    }
+    text = text.replace(
+      anchor,
+      `  // desktop: flush before the window closes\n` +
+        `  (globalThis as { __fastexFlush?: () => Promise<void> }).__fastexFlush = async () => {\n` +
+        `    clearTimeout(saveTimer);\n` +
+        `    if (proj) await saveProject(proj).catch(() => undefined);\n` +
+        `  };\n\n${anchor}`,
+    );
   }
 
   // The native menu bar's page-side bridge. It is inserted rather than
@@ -180,6 +231,85 @@ async function main() {
     }
     text = text.replace(anchor, `${anchor}\n    lsp.project(p.id);`);
   }
+
+  // The files tree keeps its folded folders per project, so opening another
+  // project does not inherit the last one's folds.
+  if (!text.includes("tree.project(p.id);")) {
+    const anchor = "    lsp.project(p.id);";
+    if (!text.includes(anchor)) {
+      throw new Error("main.ts: openProject tail not found for the files tree");
+    }
+    text = text.replace(anchor, `${anchor}\n    tree.project(p.id);`);
+  }
+
+  // Saving is debounced; switching projects within that pause used to drop the
+  // change (an upload landed only in memory). Save the project being left.
+  if (!text.includes("desktop: save the project being left")) {
+    const anchor = `  async function openProject(p: Project): Promise<void> {\n    if (controls.active) controls.stop();`;
+    if (!text.includes(anchor)) {
+      throw new Error("main.ts: openProject head not found for the save-on-switch");
+    }
+    text = text.replace(
+      anchor,
+      `  async function openProject(p: Project): Promise<void> {\n    // desktop: save the project being left, so a quick switch keeps its edits\n    if (proj && proj.id !== p.id) await saveProject(proj).catch(() => undefined);\n    if (controls.active) controls.stop();`,
+    );
+  }
+
+  // The desktop title bar owns project creation (File → New project); the
+  // upstream page's "New ▾" menu duplicates it. Remove both its trigger and
+  // its handler so no stale Blank/ZIP path remains.
+  const newTrigger =
+    `<div class="phx-menu"><button type="button" data-menu="new" aria-haspopup="menu" aria-expanded="false">New ▾</button>` +
+    `<div class="phx-pop" data-pop="new" role="menu" hidden></div></div>\n`;
+  if (text.includes(newTrigger)) text = text.replace(newTrigger, "");
+  if (text.includes("    new(pop) {")) {
+    const block = /\n    new\(pop\) \{[\s\S]*?\n    \},\n    project\(pop\) \{/;
+    if (!block.test(text)) throw new Error("main.ts: New menu handler not found where marked");
+    text = text.replace(block, "\n    project(pop) {");
+  }
+
+  // The files tree's own handlers (folders, reveal, copy). The block is
+  // marked and replaced on every build, so editing tree-bridge.txt takes
+  // effect even when an older build left its handlers in main.ts.
+  {
+    const bridge = (await fs.readFile(path.join(project, "desktop/patches/tree-bridge.txt"), "utf8")).trimEnd();
+    const block = /\n    upload: \(fs\) => void upload\(fs\),[\s\S]*?\n  \}\);/;
+    if (!block.test(text)) throw new Error("main.ts: tree constructor not found for its handlers");
+    text = text.replace(block, () => `\n    upload: (fs) => void upload(fs),\n\n${bridge}\n  });`);
+  }
+
+  // The tree draws the project's folders too (a folder with no file in it
+  // exists only in that list).
+  if (!text.includes("(pr as Project & { folders?: string[] }).folders ?? []")) {
+    const anchor = `    tree.show(Object.keys(pr.files), Object.keys(pr.binaries), editor.file, pr.main);`;
+    if (!text.includes(anchor)) {
+      throw new Error("main.ts: showTree() not found for the folders");
+    }
+    text = text.replace(
+      anchor,
+      `    tree.show(\n      Object.keys(pr.files),\n      Object.keys(pr.binaries),\n      editor.file,\n      pr.main,\n      (pr as Project & { folders?: string[] }).folders ?? [],\n    );`,
+    );
+  }
+
+  // Uploads go to the project root. An earlier patch put a "子目录" field in
+  // the Files header; undo that injection on every build so a checkout that
+  // already carries it cannot keep drawing the field.
+  if (text.includes("desktop: upload into a chosen subfolder")) {
+    const start = text.indexOf("  // desktop: upload into a chosen subfolder");
+    const loop = text.indexOf("    for (const f of fs) {", start);
+    if (start < 0 || loop < 0) {
+      throw new Error("main.ts: old subfolder upload patch not found where marked");
+    }
+    text =
+      text.slice(0, start) +
+      `  async function upload(fs: File[]): Promise<void> {\n    const pr = P();\n    let fresh = false;\n` +
+      text.slice(loop);
+  }
+  text = text.replace(
+    "      const name = prefix ? `${prefix}/${f.name}` : f.name;",
+    "      const name = f.name;",
+  );
+  text = text.replace(/\n\n  \/\/ desktop: subfolder field shown early\n  uploadDirInput\(\);/, "");
   await fs.writeFile(mainTs, text);
 
   const editorTs = path.join(FRONTENDS, "apps/web/src/editor.ts");
